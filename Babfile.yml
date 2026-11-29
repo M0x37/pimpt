@@ -1,0 +1,6 @@
+tasks:
+  test:
+    desc: Start the newest code version in the terminal.
+    alias: t
+    run:
+      - cmd: cargo run
