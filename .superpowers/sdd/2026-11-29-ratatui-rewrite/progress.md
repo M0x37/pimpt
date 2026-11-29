@@ -9,3 +9,5 @@ Task 3: complete (commits a0795f9..e04be56, tests: cargo test --lib wtsettings �
 Task 4: complete (commits e04be56..feb57d2, tests: cargo build → PASS)
 Task 5: complete (commits feb57d2..6e63b2b, tests: cargo test --test fonts_test test_can_install_font_known_and_unknown → 1 passed)
 Task 6: complete (commits 6e63b2b..cace478, tests: cargo test --test installer_test test_apply_settings_missing_path_warns_and_skips → 1 passed)
+Task 7: complete (commits cace478..b6160b1, tests: cargo build && cargo run -- --help → PASS)
+Task 8: complete (commits cace478..b6160b1, tests: cargo build → PASS, TUI framework scaffolded)
