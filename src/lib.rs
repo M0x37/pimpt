@@ -4,4 +4,5 @@
 //! interactive interface is a ratatui TUI driven from `src/main.rs`.
 
 pub mod settings;
+pub mod powershell;
 pub mod wtsettings;
