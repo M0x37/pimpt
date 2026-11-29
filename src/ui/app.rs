@@ -284,6 +284,21 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                     app.input.pop();
                 }
             }
+            KeyCode::Char('r') | KeyCode::Char('R')
+                if matches!(app.screen, Screen::Settings { .. }) =>
+            {
+                if let Screen::Settings { group } = app.screen {
+                    let settings = app.settings_for_group(group);
+                    if app.list_idx < settings.len() {
+                        let setting = settings[app.list_idx];
+                        if app.answers.remove(setting.id).is_some() {
+                            app.status = format!("Reset {}", setting.label);
+                        } else {
+                            app.status = format!("{} is already at default", setting.label);
+                        }
+                    }
+                }
+            }
             KeyCode::Char(c) => match &app.screen {
                 Screen::Prompt { setting_id } => {
                     if let Some(setting) = SETTINGS.iter().find(|s| s.id == *setting_id) {
@@ -357,7 +372,7 @@ fn move_sel(app: &mut App, delta: i32) {
 fn current_list_len(app: &App) -> usize {
     match &app.screen {
         Screen::Areas => app.areas.len(),
-        Screen::Settings { group } => app.settings_for_group(*group).len() * 2 + 1, // select+reset per setting + Back
+        Screen::Settings { group } => app.settings_for_group(*group).len() + 1, // settings + Back
         Screen::Prompt { setting_id } => {
             if app.bg_custom_input && *setting_id == "background" {
                 return 0;
@@ -416,42 +431,34 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
         },
         Screen::Settings { group } => {
             let settings = app.settings_for_group(group);
-            let entries_len = settings.len() * 2;
-            if app.list_idx >= entries_len {
+            if app.list_idx >= settings.len() {
                 app.screen = Screen::Areas;
             } else {
-                let setting_idx = app.list_idx / 2;
-                let is_reset = app.list_idx % 2 == 1;
-                let setting = settings[setting_idx];
-                if is_reset {
-                    app.answers.remove(setting.id);
-                    app.status = format!("Reset {}", setting.label);
-                } else {
-                    app.screen = Screen::Prompt {
-                        setting_id: setting.id,
-                    };
-                    app.list_idx = 0;
-                    app.prompt_idx = 0;
-                    app.bg_custom_input = false;
-                    app.input = app
+                let setting = settings[app.list_idx];
+                app.screen = Screen::Prompt {
+                    setting_id: setting.id,
+                };
+                app.list_idx = 0;
+                app.prompt_idx = 0;
+                app.bg_custom_input = false;
+                app.input = app
+                    .answers
+                    .get(setting.id)
+                    .map(|v| v.to_string_lossy())
+                    .unwrap_or_default();
+                app.confirm_yes = match &setting.prompt {
+                    Prompt::Confirm { initial_value, .. } => app
                         .answers
                         .get(setting.id)
-                        .map(|v| v.to_string_lossy())
-                        .unwrap_or_default();
-                    app.confirm_yes = match &setting.prompt {
-                        Prompt::Confirm { initial_value, .. } => app
-                            .answers
-                            .get(setting.id)
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(*initial_value),
-                        _ => true,
-                    };
-                    if let Prompt::Select { options, .. } = setting.prompt {
-                        if let Some(cur) = app.answers.get(setting.id).and_then(|v| v.as_str()) {
-                            if let Some(i) = options.iter().position(|o| o.value == cur) {
-                                app.prompt_idx = i;
-                                app.list_idx = i;
-                            }
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(*initial_value),
+                    _ => true,
+                };
+                if let Prompt::Select { options, .. } = setting.prompt {
+                    if let Some(cur) = app.answers.get(setting.id).and_then(|v| v.as_str()) {
+                        if let Some(i) = options.iter().position(|o| o.value == cur) {
+                            app.prompt_idx = i;
+                            app.list_idx = i;
                         }
                     }
                 }
@@ -776,29 +783,31 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
         ])
         .split(f.area());
 
+    let modified = app.answers.len();
     let title = Paragraph::new(Line::from(vec![
         Span::styled(
-            "  pimpt  ",
+            "  ✦ PIMPT  ",
             Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
+                .fg(Color::Rgb(20, 20, 30))
+                .bg(Color::Rgb(120, 220, 255))
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),
         Span::styled(
-            "Windows Terminal setup assistant",
-            Style::default().fg(Color::White),
+            "Windows Terminal, beautifully configured",
+            Style::default().fg(Color::Rgb(220, 235, 255)),
         ),
-        Span::raw("  "),
+        Span::raw("   "),
+        Span::styled("◆ ", Style::default().fg(Color::Rgb(120, 220, 255))),
         Span::styled(
-            format!("{} settings selected", app.answers.len()),
-            Style::default().fg(Color::DarkGray),
+            format!("{} customized", modified),
+            Style::default().fg(Color::Rgb(160, 170, 190)),
         ),
     ]))
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Cyan)),
+            .border_style(Style::default().fg(Color::Rgb(80, 140, 180))),
     );
     f.render_widget(title, chunks[0]);
 
@@ -833,24 +842,71 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
             f.render_stateful_widget(list, chunks[1], &mut state);
             app.list_idx = state.selected().unwrap_or(app.list_idx);
             app.area_idx = app.list_idx;
-            f.render_widget(help("↑/↓ navigate · Enter open · q quit"), chunks[2]);
+            f.render_widget(
+                help("↑/↓ navigate · Enter open · q quit · make it yours"),
+                chunks[2],
+            );
         }
         Screen::Settings { group } => {
+            let settings = app.settings_for_group(*group);
             let mut items: Vec<ListItem> = Vec::new();
-            for s in app.settings_for_group(*group) {
-                let mark = if app.answers.contains_key(s.id) {
-                    "● "
+            for s in &settings {
+                let selected = app.answers.get(s.id);
+                let value = selected
+                    .map(|v| (s.summarize)(v))
+                    .unwrap_or_else(|| "default".to_string());
+                let (marker, marker_style, value_style) = if selected.is_some() {
+                    (
+                        "?",
+                        Style::default().fg(Color::Rgb(120, 220, 255)),
+                        Style::default()
+                            .fg(Color::Rgb(180, 230, 255))
+                            .add_modifier(Modifier::BOLD),
+                    )
                 } else {
-                    "  "
+                    (
+                        "?",
+                        Style::default().fg(Color::Rgb(90, 100, 120)),
+                        Style::default().fg(Color::Rgb(120, 130, 150)),
+                    )
                 };
-                items.push(ListItem::new(format!("{}{}", mark, s.label)));
-                items.push(ListItem::new(format!("  Reset {}", s.label)));
+                items.push(ListItem::new(Line::from(vec![
+                    Span::styled(format!(" {}  ", marker), marker_style),
+                    Span::styled(
+                        format!("{:<28}", s.label),
+                        Style::default().fg(Color::Rgb(235, 240, 245)),
+                    ),
+                    Span::styled(value, value_style),
+                ])));
             }
-            items.push(ListItem::new("Back"));
-            let (list, mut state) = list_state(group.as_str(), items, app.list_idx);
+            items.push(ListItem::new(Line::from(vec![
+                Span::styled(" ?  ", Style::default().fg(Color::Rgb(120, 130, 150))),
+                Span::styled(
+                    "Back to areas",
+                    Style::default().fg(Color::Rgb(150, 160, 175)),
+                ),
+            ])));
+
+            let title = format!("{}  ?  {} settings", group.as_str(), settings.len());
+            let (list, mut state) = list_state(&title, items, app.list_idx);
             f.render_stateful_widget(list, chunks[1], &mut state);
             app.list_idx = state.selected().unwrap_or(0);
-            f.render_widget(help("↑/↓ select · Enter edit/reset · Esc back"), chunks[2]);
+
+            let detail = if app.list_idx < settings.len() {
+                let s = settings[app.list_idx];
+                let cur = app
+                    .answers
+                    .get(s.id)
+                    .map(|v| (s.summarize)(v))
+                    .unwrap_or_else(|| "default".to_string());
+                format!(
+                    "{}  ?  {}  ?  Enter edit  ?  r reset  ?  Esc back",
+                    s.label, cur
+                )
+            } else {
+                "Enter to go back  ?  Esc areas".to_string()
+            };
+            f.render_widget(help(&detail), chunks[2]);
         }
         Screen::Prompt { setting_id } => {
             let setting = SETTINGS.iter().find(|s| s.id == *setting_id).unwrap();
@@ -1177,41 +1233,44 @@ fn list_state<'a>(
         .block(
             Block::default()
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::DarkGray))
+                .border_style(Style::default().fg(Color::Rgb(70, 90, 120)))
                 .title(Line::from(vec![
-                    Span::raw(" "),
+                    Span::styled(" ╭─ ", Style::default().fg(Color::Rgb(120, 220, 255))),
                     Span::styled(
                         title,
                         Style::default()
-                            .fg(Color::Cyan)
+                            .fg(Color::Rgb(180, 230, 255))
                             .add_modifier(Modifier::BOLD),
                     ),
-                    Span::raw(" "),
+                    Span::styled(" ─╮ ", Style::default().fg(Color::Rgb(120, 220, 255))),
                 ])),
         )
         .highlight_style(
             Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
+                .fg(Color::Rgb(15, 20, 30))
+                .bg(Color::Rgb(120, 220, 255))
                 .add_modifier(Modifier::BOLD),
         )
-        .highlight_symbol("  › ");
+        .highlight_symbol("  ▸ ");
     (list, state)
 }
 
 fn help(text: &str) -> Paragraph<'_> {
     Paragraph::new(Line::from(vec![
         Span::styled(
-            " Keys ",
-            Style::default().fg(Color::Black).bg(Color::DarkGray),
+            "  keys  ",
+            Style::default()
+                .fg(Color::Rgb(20, 20, 30))
+                .bg(Color::Rgb(120, 220, 255))
+                .add_modifier(Modifier::BOLD),
         ),
-        Span::raw(" "),
-        Span::styled(text, Style::default().fg(Color::Gray)),
+        Span::raw("  "),
+        Span::styled(text, Style::default().fg(Color::Rgb(170, 185, 205))),
     ]))
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::DarkGray)),
+            .border_style(Style::default().fg(Color::Rgb(70, 90, 120))),
     )
 }
 
