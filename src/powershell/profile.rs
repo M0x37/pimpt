@@ -3,16 +3,13 @@
 //! Ported from `src/powershell/profile.ts`. Blocks are wrapped in pimpt
 //! begin/end markers so they can be detected, added, and removed later.
 
-use base64::Engine;
 use crate::powershell::shell::{run_powershell, run_powershell_captured};
+use base64::Engine;
 
 /// UTF-16LE encode a string, then base64-encode it (mirrors Node's
 /// `Buffer.from(str, 'utf16le').toString('base64')`).
 fn base64_utf16le(text: &str) -> String {
-    let bytes: Vec<u8> = text
-        .encode_utf16()
-        .flat_map(|u| u.to_le_bytes())
-        .collect();
+    let bytes: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
@@ -64,7 +61,10 @@ pub fn remove_powershell_profile_block(feature: &str) -> Result<(), String> {
     let script = REMOVE_BLOCK_TEMPLATE
         .replace("ENCODED_BEGIN", &encoded_begin)
         .replace("ENCODED_END", &encoded_end);
-    let operation = format!("Removing pimpt {} from the Windows PowerShell profile", feature);
+    let operation = format!(
+        "Removing pimpt {} from the Windows PowerShell profile",
+        feature
+    );
     run_powershell(&script, &operation)
 }
 
@@ -193,8 +193,9 @@ pub fn read_powershell_profile_features() -> Result<PowerShellProfileFeatures, S
     features.terminal_icons = has_block("terminal icons");
     features.history_preview = has_block("command history preview");
     features.lazy_git = has_block("lazy git");
-    features.cross_drive_cd =
-        has_block("cross-drive cd v3") || has_block("cross-drive cd v2") || has_block("cross-drive cd");
+    features.cross_drive_cd = has_block("cross-drive cd v3")
+        || has_block("cross-drive cd v2")
+        || has_block("cross-drive cd");
     features.tree_listing = has_block("tree-style ls v2") || has_block("tree-style ls");
     features.powershell_aliases = has_block("powershell aliases");
     Ok(features)
@@ -209,8 +210,12 @@ if (Test-Path -LiteralPath $profilePath) {
 }"#;
     match run_powershell_captured(script) {
         Ok(encoded) => {
-            let decoded = base64::engine::general_purpose::STANDARD.decode(encoded.trim()).ok();
-            decoded.and_then(|bytes| utf16le_to_string(&bytes)).unwrap_or_default()
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(encoded.trim())
+                .ok();
+            decoded
+                .and_then(|bytes| utf16le_to_string(&bytes))
+                .unwrap_or_default()
         }
         Err(_) => String::new(),
     }
@@ -223,4 +228,3 @@ fn utf16le_to_string(bytes: &[u8]) -> Option<String> {
     }
     String::from_utf16(&chars).ok()
 }
-

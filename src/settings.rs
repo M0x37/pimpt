@@ -134,20 +134,64 @@ pub fn normalize_hex(value: &str) -> String {
 // ---------------------------------------------------------------------------
 
 const TRANSPARENCY_OPTIONS: &[Choice] = &[
-    Choice { value: "off", label: "Off", hint: "Solid background" },
-    Choice { value: "90", label: "Subtle", hint: "90% opacity" },
-    Choice { value: "80", label: "Balanced", hint: "80% opacity" },
-    Choice { value: "70", label: "Frosted", hint: "70% opacity" },
-    Choice { value: "50", label: "Heavy", hint: "50% opacity" },
-    Choice { value: "0", label: "Fully transparent", hint: "Content 0%; tab row 50% acrylic" },
+    Choice {
+        value: "off",
+        label: "Off",
+        hint: "Solid background",
+    },
+    Choice {
+        value: "90",
+        label: "Subtle",
+        hint: "90% opacity",
+    },
+    Choice {
+        value: "80",
+        label: "Balanced",
+        hint: "80% opacity",
+    },
+    Choice {
+        value: "70",
+        label: "Frosted",
+        hint: "70% opacity",
+    },
+    Choice {
+        value: "50",
+        label: "Heavy",
+        hint: "50% opacity",
+    },
+    Choice {
+        value: "0",
+        label: "Fully transparent",
+        hint: "Content 0%; tab row 50% acrylic",
+    },
 ];
 
 const BACKGROUND_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Leave the background unchanged" },
-    Choice { value: "#0B1021", label: "Midnight", hint: "#0B1021" },
-    Choice { value: "#2E3440", label: "Nord", hint: "#2E3440" },
-    Choice { value: "#282A36", label: "Dracula", hint: "#282A36" },
-    Choice { value: "#002B36", label: "Solarized Dark", hint: "#002B36" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Leave the background unchanged",
+    },
+    Choice {
+        value: "#0B1021",
+        label: "Midnight",
+        hint: "#0B1021",
+    },
+    Choice {
+        value: "#2E3440",
+        label: "Nord",
+        hint: "#2E3440",
+    },
+    Choice {
+        value: "#282A36",
+        label: "Dracula",
+        hint: "#282A36",
+    },
+    Choice {
+        value: "#002B36",
+        label: "Solarized Dark",
+        hint: "#002B36",
+    },
     Choice {
         value: BACKGROUND_CUSTOM,
         label: "Custom hex",
@@ -156,50 +200,178 @@ const BACKGROUND_OPTIONS: &[Choice] = &[
 ];
 
 const FONT_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured font" },
-    Choice { value: "Cascadia Mono", label: "Cascadia Mono", hint: "Windows Terminal default" },
-    Choice { value: "Cascadia Code", label: "Cascadia Code", hint: "Ligatures included" },
-    Choice { value: "Consolas", label: "Consolas", hint: "Classic Windows font" },
-    Choice { value: "JetBrains Mono", label: "JetBrains Mono", hint: "Popular developer font" },
-    Choice { value: "Fira Code", label: "Fira Code", hint: "Monospace with ligatures" },
-    Choice { value: "Hack", label: "Hack", hint: "Designed for source code" },
-    Choice { value: "Source Code Pro", label: "Source Code Pro", hint: "Adobe's monospace font" },
-    Choice { value: "IBM Plex Mono", label: "IBM Plex Mono", hint: "Technical, readable monospace" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured font",
+    },
+    Choice {
+        value: "Cascadia Mono",
+        label: "Cascadia Mono",
+        hint: "Windows Terminal default",
+    },
+    Choice {
+        value: "Cascadia Code",
+        label: "Cascadia Code",
+        hint: "Ligatures included",
+    },
+    Choice {
+        value: "Consolas",
+        label: "Consolas",
+        hint: "Classic Windows font",
+    },
+    Choice {
+        value: "JetBrains Mono",
+        label: "JetBrains Mono",
+        hint: "Popular developer font",
+    },
+    Choice {
+        value: "Fira Code",
+        label: "Fira Code",
+        hint: "Monospace with ligatures",
+    },
+    Choice {
+        value: "Hack",
+        label: "Hack",
+        hint: "Designed for source code",
+    },
+    Choice {
+        value: "Source Code Pro",
+        label: "Source Code Pro",
+        hint: "Adobe's monospace font",
+    },
+    Choice {
+        value: "IBM Plex Mono",
+        label: "IBM Plex Mono",
+        hint: "Technical, readable monospace",
+    },
 ];
 
 const FONT_SIZE_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured size" },
-    Choice { value: "10", label: "10 pt", hint: "Points" },
-    Choice { value: "11", label: "11 pt", hint: "Points" },
-    Choice { value: "12", label: "12 pt", hint: "Points" },
-    Choice { value: "14", label: "14 pt", hint: "Points" },
-    Choice { value: "16", label: "16 pt", hint: "Points" },
-    Choice { value: "18", label: "18 pt", hint: "Points" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured size",
+    },
+    Choice {
+        value: "10",
+        label: "10 pt",
+        hint: "Points",
+    },
+    Choice {
+        value: "11",
+        label: "11 pt",
+        hint: "Points",
+    },
+    Choice {
+        value: "12",
+        label: "12 pt",
+        hint: "Points",
+    },
+    Choice {
+        value: "14",
+        label: "14 pt",
+        hint: "Points",
+    },
+    Choice {
+        value: "16",
+        label: "16 pt",
+        hint: "Points",
+    },
+    Choice {
+        value: "18",
+        label: "18 pt",
+        hint: "Points",
+    },
 ];
 
 const CURSOR_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured cursor" },
-    Choice { value: "bar", label: "Bar", hint: "Thin vertical line" },
-    Choice { value: "filledBox", label: "Block", hint: "Filled rectangle" },
-    Choice { value: "underscore", label: "Underline", hint: "Line below the text" },
-    Choice { value: "vintage", label: "Vintage", hint: "Retro terminal blink" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured cursor",
+    },
+    Choice {
+        value: "bar",
+        label: "Bar",
+        hint: "Thin vertical line",
+    },
+    Choice {
+        value: "filledBox",
+        label: "Block",
+        hint: "Filled rectangle",
+    },
+    Choice {
+        value: "underscore",
+        label: "Underline",
+        hint: "Line below the text",
+    },
+    Choice {
+        value: "vintage",
+        label: "Vintage",
+        hint: "Retro terminal blink",
+    },
 ];
 
 const SCHEME_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured scheme" },
-    Choice { value: "Campbell", label: "Campbell", hint: "Windows Terminal default" },
-    Choice { value: "One Half Dark", label: "One Half Dark", hint: "Cool, muted palette" },
-    Choice { value: "Solarized Dark", label: "Solarized Dark", hint: "Low-contrast classic" },
-    Choice { value: "Tango Dark", label: "Tango Dark", hint: "Colorful and warm" },
-    Choice { value: "Vintage", label: "Vintage", hint: "Retro phosphor look" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured scheme",
+    },
+    Choice {
+        value: "Campbell",
+        label: "Campbell",
+        hint: "Windows Terminal default",
+    },
+    Choice {
+        value: "One Half Dark",
+        label: "One Half Dark",
+        hint: "Cool, muted palette",
+    },
+    Choice {
+        value: "Solarized Dark",
+        label: "Solarized Dark",
+        hint: "Low-contrast classic",
+    },
+    Choice {
+        value: "Tango Dark",
+        label: "Tango Dark",
+        hint: "Colorful and warm",
+    },
+    Choice {
+        value: "Vintage",
+        label: "Vintage",
+        hint: "Retro phosphor look",
+    },
 ];
 
 const LAUNCH_MODE_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured mode" },
-    Choice { value: "default", label: "Windowed", hint: "Normal window" },
-    Choice { value: "maximized", label: "Maximized", hint: "Fill the screen" },
-    Choice { value: "fullscreen", label: "Fullscreen", hint: "Hide the window frame" },
-    Choice { value: "focus", label: "Focus mode", hint: "Minimal distractions" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured mode",
+    },
+    Choice {
+        value: "default",
+        label: "Windowed",
+        hint: "Normal window",
+    },
+    Choice {
+        value: "maximized",
+        label: "Maximized",
+        hint: "Fill the screen",
+    },
+    Choice {
+        value: "fullscreen",
+        label: "Fullscreen",
+        hint: "Hide the window frame",
+    },
+    Choice {
+        value: "focus",
+        label: "Focus mode",
+        hint: "Minimal distractions",
+    },
     Choice {
         value: "maximizedFocus",
         label: "Maximized focus",
@@ -208,31 +380,95 @@ const LAUNCH_MODE_OPTIONS: &[Choice] = &[
 ];
 
 const APP_THEME_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured theme" },
-    Choice { value: "system", label: "System", hint: "Follow Windows" },
-    Choice { value: "dark", label: "Dark", hint: "Always dark" },
-    Choice { value: "light", label: "Light", hint: "Always light" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured theme",
+    },
+    Choice {
+        value: "system",
+        label: "System",
+        hint: "Follow Windows",
+    },
+    Choice {
+        value: "dark",
+        label: "Dark",
+        hint: "Always dark",
+    },
+    Choice {
+        value: "light",
+        label: "Light",
+        hint: "Always light",
+    },
 ];
 
 const TAB_LAYOUT_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured layout" },
-    Choice { value: "titlebar", label: "Tabs in titlebar", hint: "Compact, modern layout" },
-    Choice { value: "separate", label: "Separate tab row", hint: "Tabs below the titlebar" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured layout",
+    },
+    Choice {
+        value: "titlebar",
+        label: "Tabs in titlebar",
+        hint: "Compact, modern layout",
+    },
+    Choice {
+        value: "separate",
+        label: "Separate tab row",
+        hint: "Tabs below the titlebar",
+    },
 ];
 
 const TAB_WIDTH_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured width" },
-    Choice { value: "equal", label: "Equal", hint: "All tabs share the width" },
-    Choice { value: "titleLength", label: "Title length", hint: "Width fits the title" },
-    Choice { value: "compact", label: "Compact", hint: "Shrink to fit" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured width",
+    },
+    Choice {
+        value: "equal",
+        label: "Equal",
+        hint: "All tabs share the width",
+    },
+    Choice {
+        value: "titleLength",
+        label: "Title length",
+        hint: "Width fits the title",
+    },
+    Choice {
+        value: "compact",
+        label: "Compact",
+        hint: "Shrink to fit",
+    },
 ];
 
 const ICON_OPTIONS: &[Choice] = &[
-    Choice { value: "keep", label: "Keep current", hint: "Use the configured icon" },
-    Choice { value: "classic", label: "Classic terminal", hint: "Monochrome prompt glyph" },
-    Choice { value: "rocket", label: "Rocket", hint: "Launch-ready" },
-    Choice { value: "bolt", label: "Bolt", hint: "Fast and loud" },
-    Choice { value: "code", label: "Code", hint: "Developer vibes" },
+    Choice {
+        value: "keep",
+        label: "Keep current",
+        hint: "Use the configured icon",
+    },
+    Choice {
+        value: "classic",
+        label: "Classic terminal",
+        hint: "Monochrome prompt glyph",
+    },
+    Choice {
+        value: "rocket",
+        label: "Rocket",
+        hint: "Launch-ready",
+    },
+    Choice {
+        value: "bolt",
+        label: "Bolt",
+        hint: "Fast and loud",
+    },
+    Choice {
+        value: "code",
+        label: "Code",
+        hint: "Developer vibes",
+    },
 ];
 
 // ---------------------------------------------------------------------------
@@ -255,9 +491,9 @@ fn summarize_background(value: &SettingValue) -> String {
     if value == "keep" {
         return "Keep current".to_string();
     }
-    let preset = BACKGROUND_OPTIONS
-        .iter()
-        .find(|option| option.value == value && option.value != "keep" && option.value != BACKGROUND_CUSTOM);
+    let preset = BACKGROUND_OPTIONS.iter().find(|option| {
+        option.value == value && option.value != "keep" && option.value != BACKGROUND_CUSTOM
+    });
     match preset {
         Some(option) => format!("{} ({})", option.label, option.value),
         None => format!("Custom ({})", value),

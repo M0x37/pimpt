@@ -1,20 +1,19 @@
-﻿use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
-
 
 use serde_json::Value;
 
 use crate::fonts::{install_nerd_font, NERD_FONT_FAMILY};
 use crate::powershell::{
     add_cross_drive_cd_to_profile, add_history_preview_to_profile, add_lazy_git_to_profile,
-    add_powershell_aliases_to_profile, add_tree_listing_to_profile,
-    install_ps_readline_module, install_terminal_icons_module, read_powershell_profile_features,
+    add_powershell_aliases_to_profile, add_tree_listing_to_profile, install_ps_readline_module,
+    install_terminal_icons_module, read_powershell_profile_features,
 };
 use crate::settings::{SettingValue, SETTINGS};
 use crate::summary::build_summary_sections;
 use crate::wtsettings::{
-    create_settings_backup, find_settings_path, get_default_profile_index,
-    read_settings_file, set_setting, write_settings_file,
+    create_settings_backup, find_settings_path, get_default_profile_index, read_settings_file,
+    set_setting, write_settings_file,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -70,25 +69,40 @@ pub fn read_configured_answers(settings_path: Option<&str>) -> HashMap<String, S
         .unwrap_or_default();
     let default_profile_guid = parsed.get("defaultProfile").and_then(|v| v.as_str());
     let default_profile = default_profile_guid.and_then(|guid| {
-        profile_list.iter().find(|p| p.get("guid").and_then(|g| g.as_str()) == Some(guid))
+        profile_list
+            .iter()
+            .find(|p| p.get("guid").and_then(|g| g.as_str()) == Some(guid))
     });
 
     if let Some(defaults) = defaults.and_then(|d| d.as_object()) {
         if let Some(opacity) = defaults.get("opacity").and_then(|v| v.as_i64()) {
             let use_acrylic = defaults.get("useAcrylic").and_then(|v| v.as_bool());
             if opacity == 100 && use_acrylic == Some(false) {
-                answers.insert("transparency".to_string(), SettingValue::Str("off".to_string()));
+                answers.insert(
+                    "transparency".to_string(),
+                    SettingValue::Str("off".to_string()),
+                );
             } else {
-                answers.insert("transparency".to_string(), SettingValue::Str(opacity.to_string()));
+                answers.insert(
+                    "transparency".to_string(),
+                    SettingValue::Str(opacity.to_string()),
+                );
             }
         }
         if let Some(bg) = defaults.get("background").and_then(|v| v.as_str()) {
             answers.insert("background".to_string(), SettingValue::Str(bg.to_string()));
         }
         if let Some(bg_img) = defaults.get("backgroundImage").and_then(|v| v.as_str()) {
-            answers.insert("backgroundImage".to_string(), SettingValue::Str(bg_img.to_string()));
+            answers.insert(
+                "backgroundImage".to_string(),
+                SettingValue::Str(bg_img.to_string()),
+            );
         }
-        if let Some(face) = defaults.get("font").and_then(|f| f.get("face")).and_then(|v| v.as_str()) {
+        if let Some(face) = defaults
+            .get("font")
+            .and_then(|f| f.get("face"))
+            .and_then(|v| v.as_str())
+        {
             answers.insert("fontFace".to_string(), SettingValue::Str(face.to_string()));
         }
         if let Some(fs) = defaults.get("fontSize") {
@@ -121,20 +135,32 @@ pub fn read_configured_answers(settings_path: Option<&str>) -> HashMap<String, S
                 answers.insert(id.to_string(), SettingValue::Bool(v));
             }
         }
-        let profile_sd = default_profile.and_then(|p| p.get("startingDirectory")).and_then(|v| v.as_str());
+        let profile_sd = default_profile
+            .and_then(|p| p.get("startingDirectory"))
+            .and_then(|v| v.as_str());
         let default_sd = defaults.get("startingDirectory").and_then(|v| v.as_str());
         if let Some(sd) = profile_sd.or(default_sd) {
-            answers.insert("startingDirectory".to_string(), SettingValue::Str(sd.to_string()));
+            answers.insert(
+                "startingDirectory".to_string(),
+                SettingValue::Str(sd.to_string()),
+            );
         }
     }
 
     if let Some(confirm_close) = parsed.get("confirmClose").and_then(|v| v.as_bool()) {
-        answers.insert("confirmClose".to_string(), SettingValue::Bool(confirm_close));
+        answers.insert(
+            "confirmClose".to_string(),
+            SettingValue::Bool(confirm_close),
+        );
     }
 
     // hidePowerShellBanner detection
     let ps_profiles = get_windows_powershell_profiles(&content);
-    if !ps_profiles.is_empty() && ps_profiles.iter().all(|(_, cmd)| cmd.to_lowercase().contains("-nologo")) {
+    if !ps_profiles.is_empty()
+        && ps_profiles
+            .iter()
+            .all(|(_, cmd)| cmd.to_lowercase().contains("-nologo"))
+    {
         answers.insert("hidePowerShellBanner".to_string(), SettingValue::Bool(true));
     }
 
@@ -145,14 +171,21 @@ fn get_windows_powershell_profiles(content: &str) -> Vec<(usize, String)> {
     let Ok(Some(parsed)) = jsonc_parser::parse_to_serde_value(content, &Default::default()) else {
         return Vec::new();
     };
-    let Some(list) = parsed.get("profiles").and_then(|p| p.get("list")).and_then(|l| l.as_array()) else {
+    let Some(list) = parsed
+        .get("profiles")
+        .and_then(|p| p.get("list"))
+        .and_then(|l| l.as_array())
+    else {
         return Vec::new();
     };
     list.iter()
         .enumerate()
         .filter_map(|(i, profile)| {
             let name = profile.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let cmd = profile.get("commandline").and_then(|v| v.as_str()).unwrap_or("");
+            let cmd = profile
+                .get("commandline")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             let is_ps = name.eq_ignore_ascii_case("Windows PowerShell")
                 || cmd.to_lowercase().contains("powershell.exe");
             if is_ps {
@@ -190,7 +223,10 @@ pub fn apply_settings(
     // Background image forces transparency off
     if let Some(SettingValue::Str(bg_img)) = answers.get("backgroundImage") {
         if !bg_img.trim().is_empty() {
-            answers.insert("transparency".to_string(), SettingValue::Str("off".to_string()));
+            answers.insert(
+                "transparency".to_string(),
+                SettingValue::Str("off".to_string()),
+            );
         }
     }
 
@@ -210,8 +246,12 @@ pub fn apply_settings(
     let profile_index = options.profile_index;
 
     for setting in SETTINGS {
-        let Some(value) = answers.get(setting.id) else { continue; };
-        let Some(json_path) = setting.json_path else { continue; };
+        let Some(value) = answers.get(setting.id) else {
+            continue;
+        };
+        let Some(json_path) = setting.json_path else {
+            continue;
+        };
         if setting.skip_if_keep && matches!(value, SettingValue::Str(s) if s == "keep") {
             continue;
         }
@@ -221,7 +261,11 @@ pub fn apply_settings(
 
         let mut jp: Vec<String> = json_path.iter().map(|s| (*s).to_string()).collect();
         if profile_index.is_some() && jp.len() >= 3 && jp[0] == "profiles" && jp[1] == "defaults" {
-            let mut new_jp = vec!["profiles".to_string(), "list".to_string(), profile_index.unwrap().to_string()];
+            let mut new_jp = vec![
+                "profiles".to_string(),
+                "list".to_string(),
+                profile_index.unwrap().to_string(),
+            ];
             new_jp.extend(jp[2..].iter().cloned());
             jp = new_jp;
         }
@@ -231,16 +275,29 @@ pub fn apply_settings(
             "transparency" => {
                 let opacity = match value {
                     SettingValue::Str(s) if s == "off" => 100i64,
-                    SettingValue::Str(s) => s.parse::<i64>().map_err(|_| format!("Invalid transparency value: {}", s))?,
+                    SettingValue::Str(s) => s
+                        .parse::<i64>()
+                        .map_err(|_| format!("Invalid transparency value: {}", s))?,
                     _ => return Err("Invalid transparency value".to_string()),
                 };
                 content = set_setting(&content, &jp_refs, &Value::Number(opacity.into()))?;
                 let use_acrylic_path = profile_defaults_path(profile_index, &["useAcrylic"]);
-                content = set_setting(&content, &to_json_path(&use_acrylic_path), &Value::Bool(opacity != 100 || !matches!(value, SettingValue::Str(s) if s == "off")))?;
+                content = set_setting(
+                    &content,
+                    &to_json_path(&use_acrylic_path),
+                    &Value::Bool(
+                        opacity != 100 || !matches!(value, SettingValue::Str(s) if s == "off"),
+                    ),
+                )?;
                 // Actually: transparency != off means useAcrylic true
                 let use_acrylic = !matches!(value, SettingValue::Str(s) if s == "off");
-                content = set_setting(&content, &to_json_path(&use_acrylic_path), &Value::Bool(use_acrylic))?;
-                content = set_setting(&content, &["useAcrylicInTabRow"], &Value::Bool(use_acrylic))?;
+                content = set_setting(
+                    &content,
+                    &to_json_path(&use_acrylic_path),
+                    &Value::Bool(use_acrylic),
+                )?;
+                content =
+                    set_setting(&content, &["useAcrylicInTabRow"], &Value::Bool(use_acrylic))?;
             }
             "background" => {
                 let v = setting_value_to_json(value);
@@ -253,7 +310,13 @@ pub fn apply_settings(
                 let default_profile_index = get_default_profile_index(&content);
                 content = set_setting(&content, &jp_refs, &v)?;
                 if let Some(dpi) = default_profile_index {
-                    let dp_path: Vec<String> = vec!["profiles".into(), "list".into(), dpi.to_string(), "font".into(), "face".into()];
+                    let dp_path: Vec<String> = vec![
+                        "profiles".into(),
+                        "list".into(),
+                        dpi.to_string(),
+                        "font".into(),
+                        "face".into(),
+                    ];
                     content = set_setting(&content, &to_json_path(&dp_path), &v)?;
                 }
             }
@@ -267,17 +330,28 @@ pub fn apply_settings(
                 let sd_opt = if sd.is_null() { None } else { Some(sd.clone()) };
                 content = set_setting_or_remove(&content, &jp_refs, sd_opt.as_ref())?;
                 if let Some(dpi) = default_profile_index {
-                    let dp_path: Vec<String> = vec!["profiles".into(), "list".into(), dpi.to_string(), "startingDirectory".into()];
-                    content = set_setting_or_remove(&content, &to_json_path(&dp_path), sd_opt.as_ref())?;
+                    let dp_path: Vec<String> = vec![
+                        "profiles".into(),
+                        "list".into(),
+                        dpi.to_string(),
+                        "startingDirectory".into(),
+                    ];
+                    content =
+                        set_setting_or_remove(&content, &to_json_path(&dp_path), sd_opt.as_ref())?;
                 }
             }
             "backgroundImage" => {
-                let v = match value { SettingValue::Str(s) => Value::String(s.clone()), _ => Value::String(String::new()) };
+                let v = match value {
+                    SettingValue::Str(s) => Value::String(s.clone()),
+                    _ => Value::String(String::new()),
+                };
                 content = set_setting(&content, &jp_refs, &v)?;
             }
             _ => {
                 if let SettingValue::Str(s) = value {
-                    if s.trim().is_empty() { continue; }
+                    if s.trim().is_empty() {
+                        continue;
+                    }
                 }
                 let v = setting_value_to_json(value);
                 content = set_setting(&content, &jp_refs, &v)?;
@@ -291,20 +365,49 @@ pub fn apply_settings(
             return Err("Cannot hide the PowerShell startup banner because no Windows PowerShell profile was found.".to_string());
         }
         for (idx, cmdline) in ps_profiles {
-            let cmd = if cmdline.trim().is_empty() { "powershell.exe".to_string() } else { cmdline };
-            if cmd.to_lowercase().contains("-nologo") { continue; }
-            let path = vec!["profiles".to_string(), "list".to_string(), idx.to_string(), "commandline".to_string()];
-            content = set_setting(&content, &to_json_path(&path), &Value::String(format!("{} -NoLogo", cmd)))?;
+            let cmd = if cmdline.trim().is_empty() {
+                "powershell.exe".to_string()
+            } else {
+                cmdline
+            };
+            if cmd.to_lowercase().contains("-nologo") {
+                continue;
+            }
+            let path = vec![
+                "profiles".to_string(),
+                "list".to_string(),
+                idx.to_string(),
+                "commandline".to_string(),
+            ];
+            content = set_setting(
+                &content,
+                &to_json_path(&path),
+                &Value::String(format!("{} -NoLogo", cmd)),
+            )?;
         }
     }
 
     if terminal_icons_enabled {
         let default_profile_index = get_default_profile_index(&content);
         let face_path = profile_defaults_path(profile_index, &["font", "face"]);
-        content = set_setting(&content, &to_json_path(&face_path), &Value::String(NERD_FONT_FAMILY.to_string()))?;
+        content = set_setting(
+            &content,
+            &to_json_path(&face_path),
+            &Value::String(NERD_FONT_FAMILY.to_string()),
+        )?;
         if let Some(dpi) = default_profile_index {
-            let dp_path = vec!["profiles".to_string(), "list".to_string(), dpi.to_string(), "font".to_string(), "face".to_string()];
-            content = set_setting(&content, &to_json_path(&dp_path), &Value::String(NERD_FONT_FAMILY.to_string()))?;
+            let dp_path = vec![
+                "profiles".to_string(),
+                "list".to_string(),
+                dpi.to_string(),
+                "font".to_string(),
+                "face".to_string(),
+            ];
+            content = set_setting(
+                &content,
+                &to_json_path(&dp_path),
+                &Value::String(NERD_FONT_FAMILY.to_string()),
+            )?;
         }
     }
 
@@ -329,7 +432,11 @@ pub fn apply_settings(
     Ok(())
 }
 
-fn set_setting_or_remove(content: &str, path: &[&str], value: Option<&Value>) -> Result<String, String> {
+fn set_setting_or_remove(
+    content: &str,
+    path: &[&str],
+    value: Option<&Value>,
+) -> Result<String, String> {
     match value {
         Some(v) if !v.is_null() => set_setting(content, path, v),
         _ => {
@@ -354,8 +461,11 @@ pub fn export_config(config_path: &str) -> Result<(), String> {
         map.insert(k.clone(), setting_value_to_json_for_export(v));
     }
     let out = serde_json::json!({ "answers": Value::Object(map) });
-    fs::write(config_path, serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    fs::write(
+        config_path,
+        serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -367,11 +477,28 @@ fn setting_value_to_json_for_export(value: &SettingValue) -> Value {
 }
 
 pub fn import_config(config_path: &str) -> Result<HashMap<String, SettingValue>, String> {
-    let raw = fs::read_to_string(config_path).map_err(|e| format!("Cannot read config file \"{}\": {}", config_path, e))?;
-    let parsed: Value = serde_json::from_str(&raw).map_err(|e| format!("Invalid JSON in config file \"{}\": {}", config_path, e))?;
-    let obj = parsed.as_object().ok_or_else(|| format!("Config file \"{}\" must contain a JSON object.", config_path))?;
-    let answers_val = obj.get("answers").ok_or_else(|| format!("Config file \"{}\" must contain an \"answers\" object.", config_path))?;
-    let answers_obj = answers_val.as_object().ok_or_else(|| format!("Config file \"{}\" must contain an \"answers\" object.", config_path))?;
+    let raw = fs::read_to_string(config_path)
+        .map_err(|e| format!("Cannot read config file \"{}\": {}", config_path, e))?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid JSON in config file \"{}\": {}", config_path, e))?;
+    let obj = parsed.as_object().ok_or_else(|| {
+        format!(
+            "Config file \"{}\" must contain a JSON object.",
+            config_path
+        )
+    })?;
+    let answers_val = obj.get("answers").ok_or_else(|| {
+        format!(
+            "Config file \"{}\" must contain an \"answers\" object.",
+            config_path
+        )
+    })?;
+    let answers_obj = answers_val.as_object().ok_or_else(|| {
+        format!(
+            "Config file \"{}\" must contain an \"answers\" object.",
+            config_path
+        )
+    })?;
 
     let known_ids: HashSet<&str> = SETTINGS.iter().map(|s| s.id).collect();
     let mut answers = HashMap::new();
@@ -456,9 +583,24 @@ pub fn run_non_interactive_installer(
         .map_err(|e| format!("Cannot read config file \"{}\": {}", config_path, e))?;
     let parsed: Value = serde_json::from_str(&raw)
         .map_err(|e| format!("Invalid JSON in config file \"{}\": {}", config_path, e))?;
-    let obj = parsed.as_object().ok_or_else(|| format!("Config file \"{}\" must contain a JSON object.", config_path))?;
-    let answers_val = obj.get("answers").ok_or_else(|| format!("Config file \"{}\" must contain an \"answers\" object.", config_path))?;
-    let answers_obj = answers_val.as_object().ok_or_else(|| format!("Config file \"{}\" must contain an \"answers\" object.", config_path))?;
+    let obj = parsed.as_object().ok_or_else(|| {
+        format!(
+            "Config file \"{}\" must contain a JSON object.",
+            config_path
+        )
+    })?;
+    let answers_val = obj.get("answers").ok_or_else(|| {
+        format!(
+            "Config file \"{}\" must contain an \"answers\" object.",
+            config_path
+        )
+    })?;
+    let answers_obj = answers_val.as_object().ok_or_else(|| {
+        format!(
+            "Config file \"{}\" must contain an \"answers\" object.",
+            config_path
+        )
+    })?;
 
     let known_ids: HashSet<&str> = SETTINGS.iter().map(|s| s.id).collect();
     let mut answers = HashMap::new();
@@ -483,6 +625,3 @@ pub fn run_non_interactive_installer(
     print_summary(&answers);
     Ok(())
 }
-
-
-

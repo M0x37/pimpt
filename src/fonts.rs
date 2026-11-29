@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 
 pub const NERD_FONT_FAMILY: &str = "Hack Nerd Font Mono";
 
-const USER_FONTS_REGISTRY_KEY: &str = "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
+const USER_FONTS_REGISTRY_KEY: &str =
+    "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
 const FONT_REGISTRY_KEYS: &[&str] = &[
     "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
     "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
@@ -111,9 +112,7 @@ const FONT_ASSETS: &[(&str, FontAsset)] = &[
 /// Automatic font installation is only available on Windows.
 fn assert_windows() -> bool {
     if std::env::consts::OS != "windows" {
-        eprintln!(
-            "[pimpt] Automatic font installation is only available on Windows. Skipping."
-        );
+        eprintln!("[pimpt] Automatic font installation is only available on Windows. Skipping.");
         return false;
     }
     true
@@ -164,17 +163,16 @@ fn download(url: &str, description: &str) -> Result<Vec<u8>, String> {
         .read_to_end(&mut data)
         .map_err(|e| format!("Could not read {}: {}", description, e))?;
     if data.is_empty() || data.len() > 30_000_000 {
-        return Err(format!("Downloaded {} has an invalid file size.", description));
+        return Err(format!(
+            "Downloaded {} has an invalid file size.",
+            description
+        ));
     }
     Ok(data)
 }
 
 fn is_font_file(data: &[u8]) -> bool {
-    (data.len() >= 4
-        && data[0] == 0
-        && data[1] == 1
-        && data[2] == 0
-        && data[3] == 0)
+    (data.len() >= 4 && data[0] == 0 && data[1] == 1 && data[2] == 0 && data[3] == 0)
         || (data.len() >= 4 && &data[0..4] == b"OTTO")
 }
 
@@ -210,8 +208,7 @@ fn save_and_register_font(
 
     let font_path = font_directory.join(file_name);
     let license_path = font_directory.join(license_file_name);
-    fs::write(&font_path, font_data)
-        .map_err(|e| format!("Could not write font file: {}", e))?;
+    fs::write(&font_path, font_data).map_err(|e| format!("Could not write font file: {}", e))?;
     fs::write(&license_path, license_data)
         .map_err(|e| format!("Could not write license file: {}", e))?;
 
@@ -248,7 +245,12 @@ pub fn install_font(font_family: &str) -> Result<(), String> {
         .iter()
         .find(|(id, _)| *id == font_family)
         .map(|(_, asset)| asset)
-        .ok_or_else(|| format!("Automatic installation is not supported for {}.", font_family))?;
+        .ok_or_else(|| {
+            format!(
+                "Automatic installation is not supported for {}.",
+                font_family
+            )
+        })?;
 
     let local_app_data = env::var("LOCALAPPDATA")
         .map_err(|_| "LOCALAPPDATA is not set; the font cannot be installed.".to_string())?;
@@ -277,8 +279,7 @@ pub fn install_nerd_font() -> Result<(), String> {
     let local_app_data = env::var("LOCALAPPDATA")
         .map_err(|_| "LOCALAPPDATA is not set; the font cannot be installed.".to_string())?;
 
-    let archive_data =
-        download(&NERD_FONT_ARCHIVE.url, "Hack Nerd Font archive")?;
+    let archive_data = download(&NERD_FONT_ARCHIVE.url, "Hack Nerd Font archive")?;
     let mut hasher = Sha256::new();
     hasher.update(&archive_data);
     let actual_hash = format!("{:x}", hasher.finalize());

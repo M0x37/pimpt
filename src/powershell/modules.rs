@@ -33,11 +33,7 @@ fn install_powershell_gallery_module(
     allow_clobber: bool,
     operation: &str,
 ) -> Result<(), String> {
-    let clobber = if allow_clobber {
-        "-AllowClobber "
-    } else {
-        ""
-    };
+    let clobber = if allow_clobber { "-AllowClobber " } else { "" };
     let script = INSTALL_MODULE_TEMPLATE
         .replace("{VERSION}", version)
         .replace("{MODULE}", module_name)

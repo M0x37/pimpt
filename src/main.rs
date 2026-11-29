@@ -1,7 +1,11 @@
 use clap::{Parser, Subcommand};
 
 #[derive(Parser, Debug)]
-#[command(name = "pimpt", version, about = "Interactive Windows Terminal setup assistant")]
+#[command(
+    name = "pimpt",
+    version,
+    about = "Interactive Windows Terminal setup assistant"
+)]
 struct Cli {
     /// Apply settings non-interactively from a JSON config file
     #[arg(long, value_name = "PATH")]
@@ -37,11 +41,17 @@ fn main() {
 
     let result = (|| -> Result<(), String> {
         if let Some(path) = cli.apply {
-            let options = pimpt::installer::ApplyOptions { dry_run: false, profile_index: None };
+            let options = pimpt::installer::ApplyOptions {
+                dry_run: false,
+                profile_index: None,
+            };
             return pimpt::installer::run_non_interactive_installer(&path, &options);
         }
         if let Some(path) = cli.dry_run {
-            let options = pimpt::installer::ApplyOptions { dry_run: true, profile_index: None };
+            let options = pimpt::installer::ApplyOptions {
+                dry_run: true,
+                profile_index: None,
+            };
             return pimpt::installer::run_non_interactive_installer(&path, &options);
         }
         if let Some(Commands::Config { action }) = cli.command {
@@ -50,8 +60,15 @@ fn main() {
                 ConfigAction::Import { path } => {
                     let answers = pimpt::installer::import_config(&path)?;
                     let settings_path = pimpt::wtsettings::find_settings_path();
-                    let options = pimpt::installer::ApplyOptions { dry_run: false, profile_index: None };
-                    return pimpt::installer::apply_answers(&answers, settings_path.as_deref(), &options);
+                    let options = pimpt::installer::ApplyOptions {
+                        dry_run: false,
+                        profile_index: None,
+                    };
+                    return pimpt::installer::apply_answers(
+                        &answers,
+                        settings_path.as_deref(),
+                        &options,
+                    );
                 }
             }
         }
@@ -64,4 +81,3 @@ fn main() {
         std::process::exit(1);
     }
 }
-

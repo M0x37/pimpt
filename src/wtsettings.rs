@@ -123,15 +123,11 @@ pub fn list_settings_backups(settings_path: &str) -> Vec<SettingsBackup> {
     backups
 }
 
-pub fn restore_settings_backup(
-    settings_path: &str,
-    backup_path: &str,
-) -> Result<String, String> {
+pub fn restore_settings_backup(settings_path: &str, backup_path: &str) -> Result<String, String> {
     let content = fs::read_to_string(backup_path).map_err(|e| e.to_string())?;
     // Validate that the backup is valid JSONC before touching the live file.
     parse_jsonc(&content)?;
-    let safety_backup_path =
-        create_settings_backup(settings_path).map_err(|e| e.to_string())?;
+    let safety_backup_path = create_settings_backup(settings_path).map_err(|e| e.to_string())?;
     write_settings_file(settings_path, &content).map_err(|e| e.to_string())?;
     Ok(safety_backup_path)
 }
@@ -141,11 +137,7 @@ pub fn restore_settings_backup(
 ///
 /// `json_path` ist der Pfad im JSON, z. B. `["profiles", "defaults", "opacity"]`.
 /// Wenn `value` ist `null`, wird die Eigenschaft entfernt.
-pub fn set_setting(
-    content: &str,
-    json_path: &[&str],
-    value: &Value,
-) -> Result<String, String> {
+pub fn set_setting(content: &str, json_path: &[&str], value: &Value) -> Result<String, String> {
     let root = CstRootNode::parse(content, &ParseOptions::default())
         .map_err(|_| INVALID_SETTINGS_MESSAGE.to_string())?;
 
@@ -182,9 +174,7 @@ pub fn set_setting(
                     Some(CstNode::Leaf(CstLeafNode::NumberLit(number_lit)))
                         if matches!(value, Value::Number(_)) =>
                     {
-                        number_lit.set_raw_value(
-                            value.as_number().unwrap().to_string(),
-                        );
+                        number_lit.set_raw_value(value.as_number().unwrap().to_string());
                         true
                     }
                     Some(CstNode::Leaf(CstLeafNode::BooleanLit(boolean_lit)))
@@ -220,9 +210,7 @@ fn to_cst_input(value: &Value) -> CstInputValue {
         Value::Bool(b) => CstInputValue::Bool(*b),
         Value::Number(n) => CstInputValue::Number(n.to_string()),
         Value::String(s) => CstInputValue::String(s.clone()),
-        Value::Array(arr) => {
-            CstInputValue::Array(arr.iter().map(to_cst_input).collect())
-        }
+        Value::Array(arr) => CstInputValue::Array(arr.iter().map(to_cst_input).collect()),
         Value::Object(map) => CstInputValue::Object(
             map.iter()
                 .map(|(key, val)| (key.clone(), to_cst_input(val)))
@@ -284,8 +272,10 @@ mod tests {
 
 /// Returns the index of the default profile in profiles.list, if resolvable.
 pub fn get_default_profile_index(content: &str) -> Option<usize> {
-    let parsed: serde_json::Value = jsonc_parser::parse_to_serde_value(content, &Default::default()).ok()??;
+    let parsed: serde_json::Value =
+        jsonc_parser::parse_to_serde_value(content, &Default::default()).ok()??;
     let guid = parsed.get("defaultProfile")?.as_str()?;
     let list = parsed.get("profiles")?.get("list")?.as_array()?;
-    list.iter().position(|p| p.get("guid").and_then(|g| g.as_str()) == Some(guid))
+    list.iter()
+        .position(|p| p.get("guid").and_then(|g| g.as_str()) == Some(guid))
 }

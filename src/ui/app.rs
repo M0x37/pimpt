@@ -4,7 +4,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
 use crossterm::ExecutableCommand;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
@@ -16,7 +18,9 @@ use ratatui::Terminal;
 use crate::fonts::{can_install_font, install_font, is_font_installed};
 use crate::installer::{apply_answers, read_configured_answers, ApplyOptions};
 use crate::powershell::remove_powershell_profile_block;
-use crate::settings::{normalize_hex, Prompt, SettingGroup, SettingValue, BACKGROUND_CUSTOM, SETTINGS};
+use crate::settings::{
+    normalize_hex, Prompt, SettingGroup, SettingValue, BACKGROUND_CUSTOM, SETTINGS,
+};
 use crate::summary::build_summary_sections;
 use crate::wtsettings::{find_settings_path, list_settings_backups, restore_settings_backup};
 
@@ -25,16 +29,27 @@ pub type Tui = Terminal<CrosstermBackend<Stdout>>;
 #[derive(Clone)]
 enum Screen {
     Areas,
-    Settings { group: SettingGroup },
-    Prompt { setting_id: &'static str },
-    FontInstallConfirm { font_family: String, setting_id: &'static str },
+    Settings {
+        group: SettingGroup,
+    },
+    Prompt {
+        setting_id: &'static str,
+    },
+    FontInstallConfirm {
+        font_family: String,
+        setting_id: &'static str,
+    },
     Summary,
     ConfirmApply,
     Other,
     RestoreBackup,
     Installer,
     Remove,
-    Message { title: String, body: String, is_error: bool },
+    Message {
+        title: String,
+        body: String,
+        is_error: bool,
+    },
 }
 
 struct App {
@@ -68,12 +83,27 @@ impl App {
         Self {
             screen: Screen::Areas,
             areas: vec![
-                ("Appearance", SettingGroupOrSpecial::Group(SettingGroup::Appearance)),
+                (
+                    "Appearance",
+                    SettingGroupOrSpecial::Group(SettingGroup::Appearance),
+                ),
                 ("Colors", SettingGroupOrSpecial::Group(SettingGroup::Colors)),
-                ("Window & tabs", SettingGroupOrSpecial::Group(SettingGroup::WindowTabs)),
-                ("Profile", SettingGroupOrSpecial::Group(SettingGroup::Profile)),
-                ("Behavior", SettingGroupOrSpecial::Group(SettingGroup::Behavior)),
-                ("Features", SettingGroupOrSpecial::Group(SettingGroup::Features)),
+                (
+                    "Window & tabs",
+                    SettingGroupOrSpecial::Group(SettingGroup::WindowTabs),
+                ),
+                (
+                    "Profile",
+                    SettingGroupOrSpecial::Group(SettingGroup::Profile),
+                ),
+                (
+                    "Behavior",
+                    SettingGroupOrSpecial::Group(SettingGroup::Behavior),
+                ),
+                (
+                    "Features",
+                    SettingGroupOrSpecial::Group(SettingGroup::Features),
+                ),
                 ("Installer", SettingGroupOrSpecial::Installer),
                 ("Other", SettingGroupOrSpecial::Other),
                 ("Remove", SettingGroupOrSpecial::Remove),
@@ -92,7 +122,10 @@ impl App {
         }
     }
 
-    fn settings_for_group(&self, group: SettingGroup) -> Vec<&'static crate::settings::SettingDefinition> {
+    fn settings_for_group(
+        &self,
+        group: SettingGroup,
+    ) -> Vec<&'static crate::settings::SettingDefinition> {
         SETTINGS.iter().filter(|s| s.group == group).collect()
     }
 }
@@ -121,13 +154,17 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
     let mut app = App::new();
 
     loop {
-        terminal.draw(|f| draw(f, &mut app)).map_err(|e| e.to_string())?;
+        terminal
+            .draw(|f| draw(f, &mut app))
+            .map_err(|e| e.to_string())?;
 
         if !event::poll(Duration::from_millis(100)).map_err(|e| e.to_string())? {
             continue;
         }
         let ev = event::read().map_err(|e| e.to_string())?;
-        let Event::Key(key) = ev else { continue; };
+        let Event::Key(key) = ev else {
+            continue;
+        };
         if key.kind != KeyEventKind::Press {
             continue;
         }
@@ -164,29 +201,35 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                     app.input.pop();
                 }
             }
-            KeyCode::Char(c) => {
-                match &app.screen {
-                    Screen::Prompt { setting_id } => {
-                        if let Some(setting) = SETTINGS.iter().find(|s| s.id == *setting_id) {
-                            let is_text = matches!(setting.prompt, Prompt::Text { .. })
-                                || (setting.id == "background" && app.bg_custom_input);
-                            match setting.prompt {
-                                Prompt::Confirm { .. } => {
-                                    if c == 'y' || c == 'Y' { app.confirm_yes = true; }
-                                    if c == 'n' || c == 'N' { app.confirm_yes = false; }
+            KeyCode::Char(c) => match &app.screen {
+                Screen::Prompt { setting_id } => {
+                    if let Some(setting) = SETTINGS.iter().find(|s| s.id == *setting_id) {
+                        let is_text = matches!(setting.prompt, Prompt::Text { .. })
+                            || (setting.id == "background" && app.bg_custom_input);
+                        match setting.prompt {
+                            Prompt::Confirm { .. } => {
+                                if c == 'y' || c == 'Y' {
+                                    app.confirm_yes = true;
                                 }
-                                _ if is_text => app.input.push(c),
-                                _ => {}
+                                if c == 'n' || c == 'N' {
+                                    app.confirm_yes = false;
+                                }
                             }
+                            _ if is_text => app.input.push(c),
+                            _ => {}
                         }
                     }
-                    Screen::FontInstallConfirm { .. } | Screen::ConfirmApply => {
-                        if c == 'y' || c == 'Y' { app.confirm_yes = true; }
-                        if c == 'n' || c == 'N' { app.confirm_yes = false; }
-                    }
-                    _ => {}
                 }
-            }
+                Screen::FontInstallConfirm { .. } | Screen::ConfirmApply => {
+                    if c == 'y' || c == 'Y' {
+                        app.confirm_yes = true;
+                    }
+                    if c == 'n' || c == 'N' {
+                        app.confirm_yes = false;
+                    }
+                }
+                _ => {}
+            },
             KeyCode::Left | KeyCode::Right => {
                 if let Screen::Prompt { setting_id } = app.screen {
                     if let Some(setting) = SETTINGS.iter().find(|s| s.id == setting_id) {
@@ -195,7 +238,10 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                         }
                     }
                 }
-                if matches!(app.screen, Screen::ConfirmApply | Screen::FontInstallConfirm { .. }) {
+                if matches!(
+                    app.screen,
+                    Screen::ConfirmApply | Screen::FontInstallConfirm { .. }
+                ) {
                     app.confirm_yes = !app.confirm_yes;
                 }
             }
@@ -206,7 +252,9 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
 
 fn move_sel(app: &mut App, delta: i32) {
     let len = current_list_len(app);
-    if len == 0 { return; }
+    if len == 0 {
+        return;
+    }
     let cur = app.list_idx as i32;
     let next = (cur + delta).clamp(0, len as i32 - 1) as usize;
     app.list_idx = next;
@@ -232,35 +280,51 @@ fn current_list_len(app: &App) -> usize {
                     Prompt::Select { options, .. } => options.len(),
                     _ => 0,
                 }
-            } else { 0 }
+            } else {
+                0
+            }
         }
         Screen::Other => 2,
         Screen::RestoreBackup => {
-            let n = app.settings_path.as_deref().map(|p| list_settings_backups(p).len()).unwrap_or(0);
+            let n = app
+                .settings_path
+                .as_deref()
+                .map(|p| list_settings_backups(p).len())
+                .unwrap_or(0);
             n + 1
         }
         Screen::Installer => 6,
         Screen::Remove => 7,
-        Screen::Summary | Screen::ConfirmApply | Screen::FontInstallConfirm { .. } | Screen::Message { .. } => 0,
+        Screen::Summary
+        | Screen::ConfirmApply
+        | Screen::FontInstallConfirm { .. }
+        | Screen::Message { .. } => 0,
     }
 }
 
 fn handle_enter(app: &mut App) -> Result<bool, String> {
     match app.screen.clone() {
-        Screen::Areas => {
-            match app.areas[app.area_idx].1 {
-                SettingGroupOrSpecial::Group(g) => {
-                    app.screen = Screen::Settings { group: g };
-                    app.list_idx = 0;
-                }
-                SettingGroupOrSpecial::Installer => { app.screen = Screen::Installer; app.list_idx = 0; }
-                SettingGroupOrSpecial::Other => { app.screen = Screen::Other; app.list_idx = 0; }
-                SettingGroupOrSpecial::Remove => { app.screen = Screen::Remove; app.list_idx = 0; }
-                SettingGroupOrSpecial::Done => {
-                    app.screen = Screen::Summary;
-                }
+        Screen::Areas => match app.areas[app.area_idx].1 {
+            SettingGroupOrSpecial::Group(g) => {
+                app.screen = Screen::Settings { group: g };
+                app.list_idx = 0;
             }
-        }
+            SettingGroupOrSpecial::Installer => {
+                app.screen = Screen::Installer;
+                app.list_idx = 0;
+            }
+            SettingGroupOrSpecial::Other => {
+                app.screen = Screen::Other;
+                app.list_idx = 0;
+            }
+            SettingGroupOrSpecial::Remove => {
+                app.screen = Screen::Remove;
+                app.list_idx = 0;
+            }
+            SettingGroupOrSpecial::Done => {
+                app.screen = Screen::Summary;
+            }
+        },
         Screen::Settings { group } => {
             let settings = app.settings_for_group(group);
             let entries_len = settings.len() * 2;
@@ -274,13 +338,23 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                     app.answers.remove(setting.id);
                     app.status = format!("Reset {}", setting.label);
                 } else {
-                    app.screen = Screen::Prompt { setting_id: setting.id };
+                    app.screen = Screen::Prompt {
+                        setting_id: setting.id,
+                    };
                     app.list_idx = 0;
                     app.prompt_idx = 0;
                     app.bg_custom_input = false;
-                    app.input = app.answers.get(setting.id).map(|v| v.to_string_lossy()).unwrap_or_default();
+                    app.input = app
+                        .answers
+                        .get(setting.id)
+                        .map(|v| v.to_string_lossy())
+                        .unwrap_or_default();
                     app.confirm_yes = match &setting.prompt {
-                        Prompt::Confirm { initial_value, .. } => app.answers.get(setting.id).and_then(|v| v.as_bool()).unwrap_or(*initial_value),
+                        Prompt::Confirm { initial_value, .. } => app
+                            .answers
+                            .get(setting.id)
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(*initial_value),
                         _ => true,
                     };
                     if let Prompt::Select { options, .. } = setting.prompt {
@@ -305,13 +379,18 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                             return Ok(false);
                         }
                         app.bg_custom_input = false;
-                        app.answers.insert(setting_id.to_string(), SettingValue::Str(hex));
+                        app.answers
+                            .insert(setting_id.to_string(), SettingValue::Str(hex));
                         app.status.clear();
-                        app.screen = Screen::Settings { group: setting.group };
+                        app.screen = Screen::Settings {
+                            group: setting.group,
+                        };
                         app.list_idx = 0;
                         return Ok(false);
                     }
-                    let choice = options[app.prompt_idx.min(options.len() - 1)].value.to_string();
+                    let choice = options[app.prompt_idx.min(options.len() - 1)]
+                        .value
+                        .to_string();
                     if setting_id == "background" && choice == BACKGROUND_CUSTOM {
                         app.bg_custom_input = true;
                         app.input = "#".to_string();
@@ -323,15 +402,21 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                             app.status = format!("{} is not installed and cannot be installed automatically. Choose another font.", choice);
                             return Ok(false);
                         }
-                        app.screen = Screen::FontInstallConfirm { font_family: choice, setting_id };
+                        app.screen = Screen::FontInstallConfirm {
+                            font_family: choice,
+                            setting_id,
+                        };
                         app.confirm_yes = true;
                         return Ok(false);
                     }
-                    app.answers.insert(setting_id.to_string(), SettingValue::Str(choice));
+                    app.answers
+                        .insert(setting_id.to_string(), SettingValue::Str(choice));
                     if setting_id == "terminalIcons" {
                         // handled in confirm prompt path normally; select not used
                     }
-                    app.screen = Screen::Settings { group: setting.group };
+                    app.screen = Screen::Settings {
+                        group: setting.group,
+                    };
                     app.list_idx = 0;
                 }
                 Prompt::Text { validate, .. } => {
@@ -348,29 +433,49 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                     } else {
                         value
                     };
-                    app.answers.insert(setting_id.to_string(), SettingValue::Str(stored));
+                    app.answers
+                        .insert(setting_id.to_string(), SettingValue::Str(stored));
                     app.status.clear();
-                    app.screen = Screen::Settings { group: setting.group };
+                    app.screen = Screen::Settings {
+                        group: setting.group,
+                    };
                     app.list_idx = 0;
                 }
                 Prompt::Confirm { .. } => {
-                    app.answers.insert(setting_id.to_string(), SettingValue::Bool(app.confirm_yes));
+                    app.answers
+                        .insert(setting_id.to_string(), SettingValue::Bool(app.confirm_yes));
                     if setting_id == "terminalIcons" && app.confirm_yes {
-                        app.answers.insert("fontFace".to_string(), SettingValue::Str(crate::fonts::NERD_FONT_FAMILY.to_string()));
+                        app.answers.insert(
+                            "fontFace".to_string(),
+                            SettingValue::Str(crate::fonts::NERD_FONT_FAMILY.to_string()),
+                        );
                     }
-                    app.screen = Screen::Settings { group: setting.group };
+                    app.screen = Screen::Settings {
+                        group: setting.group,
+                    };
                     app.list_idx = 0;
                 }
             }
         }
-        Screen::FontInstallConfirm { font_family, setting_id } => {
+        Screen::FontInstallConfirm {
+            font_family,
+            setting_id,
+        } => {
             let setting = SETTINGS.iter().find(|s| s.id == setting_id).unwrap();
             if app.confirm_yes {
                 match install_font(&font_family) {
                     Ok(()) => {
-                        app.answers.insert(setting_id.to_string(), SettingValue::Str(font_family.clone()));
-                        app.status = format!("{} installed. Restart Windows Terminal to use it.", font_family);
-                        app.screen = Screen::Settings { group: setting.group };
+                        app.answers.insert(
+                            setting_id.to_string(),
+                            SettingValue::Str(font_family.clone()),
+                        );
+                        app.status = format!(
+                            "{} installed. Restart Windows Terminal to use it.",
+                            font_family
+                        );
+                        app.screen = Screen::Settings {
+                            group: setting.group,
+                        };
                         app.list_idx = 0;
                     }
                     Err(e) => {
@@ -382,10 +487,16 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                 app.screen = Screen::Prompt { setting_id };
             }
         }
-        Screen::Summary => { app.screen = Screen::ConfirmApply; app.confirm_yes = true; }
+        Screen::Summary => {
+            app.screen = Screen::ConfirmApply;
+            app.confirm_yes = true;
+        }
         Screen::ConfirmApply => {
             if app.confirm_yes {
-                let options = ApplyOptions { dry_run: false, profile_index: None };
+                let options = ApplyOptions {
+                    dry_run: false,
+                    profile_index: None,
+                };
                 match apply_answers(&app.answers, app.settings_path.as_deref(), &options) {
                     Ok(()) => {
                         maybe_open_new_tab(&app.answers);
@@ -396,7 +507,11 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                         };
                     }
                     Err(e) => {
-                        app.screen = Screen::Message { title: "Error".to_string(), body: e, is_error: true };
+                        app.screen = Screen::Message {
+                            title: "Error".to_string(),
+                            body: e,
+                            is_error: true,
+                        };
                     }
                 }
             } else {
@@ -404,18 +519,38 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
             }
         }
         Screen::Other => {
-            if app.list_idx == 0 { app.screen = Screen::RestoreBackup; app.list_idx = 0; }
-            else { app.screen = Screen::Areas; }
+            if app.list_idx == 0 {
+                app.screen = Screen::RestoreBackup;
+                app.list_idx = 0;
+            } else {
+                app.screen = Screen::Areas;
+            }
         }
         Screen::RestoreBackup => {
-            let backups = app.settings_path.as_deref().map(|p| list_settings_backups(p)).unwrap_or_default();
-            if app.list_idx >= backups.len() { app.screen = Screen::Other; app.list_idx = 0; }
-            else if let Some(sp) = &app.settings_path {
+            let backups = app
+                .settings_path
+                .as_deref()
+                .map(|p| list_settings_backups(p))
+                .unwrap_or_default();
+            if app.list_idx >= backups.len() {
+                app.screen = Screen::Other;
+                app.list_idx = 0;
+            } else if let Some(sp) = &app.settings_path {
                 match restore_settings_backup(sp, &backups[app.list_idx].path) {
                     Ok(safety) => {
-                        app.screen = Screen::Message { title: "Restored".to_string(), body: format!("Backup restored. Safety backup: {}", safety), is_error: false };
+                        app.screen = Screen::Message {
+                            title: "Restored".to_string(),
+                            body: format!("Backup restored. Safety backup: {}", safety),
+                            is_error: false,
+                        };
                     }
-                    Err(e) => { app.screen = Screen::Message { title: "Error".to_string(), body: e, is_error: true }; }
+                    Err(e) => {
+                        app.screen = Screen::Message {
+                            title: "Error".to_string(),
+                            body: e,
+                            is_error: true,
+                        };
+                    }
                 }
             }
         }
@@ -433,22 +568,51 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                     };
                 } else {
                     let result = Command::new("winget.exe")
-                        .args(["install", "--accept-package-agreements", "--accept-source-agreements", "--silent", winget_id])
+                        .args([
+                            "install",
+                            "--accept-package-agreements",
+                            "--accept-source-agreements",
+                            "--silent",
+                            winget_id,
+                        ])
                         .output();
                     match result {
                         Ok(out) if out.status.success() => {
-                            app.screen = Screen::Message { title: "Installer".to_string(), body: format!("{} installed successfully.", label), is_error: false };
+                            app.screen = Screen::Message {
+                                title: "Installer".to_string(),
+                                body: format!("{} installed successfully.", label),
+                                is_error: false,
+                            };
                         }
                         Ok(out) => {
-                            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-                            if text.to_lowercase().contains("already installed") || text.to_lowercase().contains("no newer package") || text.to_lowercase().contains("no available upgrade") {
-                                app.screen = Screen::Message { title: "Installer".to_string(), body: format!("{} is already installed.", label), is_error: false };
+                            let text = format!(
+                                "{}{}",
+                                String::from_utf8_lossy(&out.stdout),
+                                String::from_utf8_lossy(&out.stderr)
+                            );
+                            if text.to_lowercase().contains("already installed")
+                                || text.to_lowercase().contains("no newer package")
+                                || text.to_lowercase().contains("no available upgrade")
+                            {
+                                app.screen = Screen::Message {
+                                    title: "Installer".to_string(),
+                                    body: format!("{} is already installed.", label),
+                                    is_error: false,
+                                };
                             } else {
-                                app.screen = Screen::Message { title: "Installer".to_string(), body: format!("Failed to install {}: {}", label, text.trim()), is_error: true };
+                                app.screen = Screen::Message {
+                                    title: "Installer".to_string(),
+                                    body: format!("Failed to install {}: {}", label, text.trim()),
+                                    is_error: true,
+                                };
                             }
                         }
                         Err(e) => {
-                            app.screen = Screen::Message { title: "Installer".to_string(), body: format!("Failed to install {}: {}", label, e), is_error: true };
+                            app.screen = Screen::Message {
+                                title: "Installer".to_string(),
+                                body: format!("Failed to install {}: {}", label, e),
+                                is_error: true,
+                            };
                         }
                     }
                 }
@@ -463,10 +627,18 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                 match remove_powershell_profile_block(block) {
                     Ok(()) => {
                         app.answers.remove(id);
-                        app.screen = Screen::Message { title: "Remove".to_string(), body: format!("Removed {}.", label), is_error: false };
+                        app.screen = Screen::Message {
+                            title: "Remove".to_string(),
+                            body: format!("Removed {}.", label),
+                            is_error: false,
+                        };
                     }
                     Err(e) => {
-                        app.screen = Screen::Message { title: "Remove".to_string(), body: format!("Could not remove {}: {}", label, e), is_error: true };
+                        app.screen = Screen::Message {
+                            title: "Remove".to_string(),
+                            body: format!("Could not remove {}: {}", label, e),
+                            is_error: true,
+                        };
                     }
                 }
             }
@@ -484,13 +656,23 @@ fn regex_like_hex(s: &str) -> bool {
 fn draw(f: &mut ratatui::Frame, app: &mut App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(1), Constraint::Length(3)])
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(1),
+            Constraint::Length(3),
+        ])
         .split(f.area());
 
     let title = Paragraph::new(Line::from(vec![
-        Span::styled(" pimpt ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " pimpt ",
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::raw("— Windows Terminal setup assistant"),
-    ])).block(Block::default().borders(Borders::ALL));
+    ]))
+    .block(Block::default().borders(Borders::ALL));
     f.render_widget(title, chunks[0]);
 
     match &app.screen.clone() {
@@ -504,7 +686,11 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Screen::Settings { group } => {
             let mut items: Vec<ListItem> = Vec::new();
             for s in app.settings_for_group(*group) {
-                let mark = if app.answers.contains_key(s.id) { "● " } else { "  " };
+                let mark = if app.answers.contains_key(s.id) {
+                    "● "
+                } else {
+                    "  "
+                };
                 items.push(ListItem::new(format!("{}{}", mark, s.label)));
                 items.push(ListItem::new(format!("  Reset {}", s.label)));
             }
@@ -517,38 +703,69 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
         Screen::Prompt { setting_id } => {
             let setting = SETTINGS.iter().find(|s| s.id == *setting_id).unwrap();
             render_prompt(f, chunks[1], app, setting);
-            f.render_widget(help("Enter confirm · Esc cancel · q quit (text prompts: type value)"), chunks[2]);
+            f.render_widget(
+                help("Enter confirm · Esc cancel · q quit (text prompts: type value)"),
+                chunks[2],
+            );
         }
         Screen::Summary => {
             let sections = build_summary_sections(&app.answers);
             let mut lines = Vec::new();
             for sec in sections {
-                lines.push(Line::from(Span::styled(sec.group, Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))));
-                for (k, v) in sec.rows { lines.push(Line::from(format!("  {}: {}", k, v))); }
+                lines.push(Line::from(Span::styled(
+                    sec.group,
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                )));
+                for (k, v) in sec.rows {
+                    lines.push(Line::from(format!("  {}: {}", k, v)));
+                }
                 lines.push(Line::from(""));
             }
-            if lines.is_empty() { lines.push(Line::from("No settings selected.")); }
-            let p = Paragraph::new(lines).block(Block::default().borders(Borders::ALL).title("Summary")).wrap(Wrap { trim: false });
+            if lines.is_empty() {
+                lines.push(Line::from("No settings selected."));
+            }
+            let p = Paragraph::new(lines)
+                .block(Block::default().borders(Borders::ALL).title("Summary"))
+                .wrap(Wrap { trim: false });
             f.render_widget(p, chunks[1]);
             f.render_widget(help("Enter continue · Esc back"), chunks[2]);
         }
         Screen::ConfirmApply => {
-            let msg = if app.confirm_yes { "Apply these settings? [Yes] /  No " } else { "Apply these settings?  Yes  / [No]" };
-            let p = Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Confirm"));
+            let msg = if app.confirm_yes {
+                "Apply these settings? [Yes] /  No "
+            } else {
+                "Apply these settings?  Yes  / [No]"
+            };
+            let p =
+                Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Confirm"));
             f.render_widget(p, chunks[1]);
             f.render_widget(help("←/→ toggle · Enter confirm · Esc cancel"), chunks[2]);
         }
         Screen::Other => {
-            let items = vec![ListItem::new("Restore settings backup"), ListItem::new("Back")];
+            let items = vec![
+                ListItem::new("Restore settings backup"),
+                ListItem::new("Back"),
+            ];
             let (list, mut state) = list_state("Other", items, app.list_idx);
             f.render_stateful_widget(list, chunks[1], &mut state);
             app.list_idx = state.selected().unwrap_or(0);
             f.render_widget(help("Enter select · Esc back"), chunks[2]);
         }
         Screen::RestoreBackup => {
-            let backups = app.settings_path.as_deref().map(|p| list_settings_backups(p)).unwrap_or_default();
-            let mut items: Vec<ListItem> = backups.iter().map(|b| ListItem::new(format!("{} - {}", b.created_at, b.path))).collect();
-            if items.is_empty() { items.push(ListItem::new("No backups found")); }
+            let backups = app
+                .settings_path
+                .as_deref()
+                .map(|p| list_settings_backups(p))
+                .unwrap_or_default();
+            let mut items: Vec<ListItem> = backups
+                .iter()
+                .map(|b| ListItem::new(format!("{} - {}", b.created_at, b.path)))
+                .collect();
+            if items.is_empty() {
+                items.push(ListItem::new("No backups found"));
+            }
             items.push(ListItem::new("Back"));
             let (list, mut state) = list_state("Restore backup", items, app.list_idx);
             f.render_stateful_widget(list, chunks[1], &mut state);
@@ -557,9 +774,30 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
         }
         Screen::Installer | Screen::Remove => {
             let (title, items) = if matches!(app.screen, Screen::Installer) {
-                ("Installer", vec!["Git","Python","Node.js","VS Code","Docker Desktop","Back"])
+                (
+                    "Installer",
+                    vec![
+                        "Git",
+                        "Python",
+                        "Node.js",
+                        "VS Code",
+                        "Docker Desktop",
+                        "Back",
+                    ],
+                )
             } else {
-                ("Remove", vec!["Terminal Icons","History Preview","Lazy Git","Cross-drive cd","Tree listing","PowerShell aliases","Back"])
+                (
+                    "Remove",
+                    vec![
+                        "Terminal Icons",
+                        "History Preview",
+                        "Lazy Git",
+                        "Cross-drive cd",
+                        "Tree listing",
+                        "PowerShell aliases",
+                        "Back",
+                    ],
+                )
             };
             let items: Vec<ListItem> = items.into_iter().map(ListItem::new).collect();
             let (list, mut state) = list_state(title, items, app.list_idx);
@@ -569,17 +807,29 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
         }
         Screen::FontInstallConfirm { font_family, .. } => {
             let msg = if app.confirm_yes {
-                format!("{} is not installed. Install it now? [Yes] /  No ", font_family)
+                format!(
+                    "{} is not installed. Install it now? [Yes] /  No ",
+                    font_family
+                )
             } else {
-                format!("{} is not installed. Install it now?  Yes  / [No]", font_family)
+                format!(
+                    "{} is not installed. Install it now?  Yes  / [No]",
+                    font_family
+                )
             };
-            let p = Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Install font"));
+            let p = Paragraph::new(msg)
+                .block(Block::default().borders(Borders::ALL).title("Install font"));
             f.render_widget(p, chunks[1]);
             f.render_widget(help("←/→ toggle · Enter confirm · Esc back"), chunks[2]);
         }
-        Screen::Message { title, body, is_error } => {
+        Screen::Message {
+            title,
+            body,
+            is_error,
+        } => {
             let color = if *is_error { Color::Red } else { Color::Green };
-            let p = Paragraph::new(body.clone()).style(Style::default().fg(color))
+            let p = Paragraph::new(body.clone())
+                .style(Style::default().fg(color))
                 .block(Block::default().borders(Borders::ALL).title(title.clone()))
                 .wrap(Wrap { trim: false });
             f.render_widget(p, chunks[1]);
@@ -590,51 +840,104 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
     if !app.status.is_empty() {
         let area = centered_rect(60, 20, f.area());
         f.render_widget(Clear, area);
-        f.render_widget(Paragraph::new(app.status.clone()).block(Block::default().borders(Borders::ALL).title("Note")), area);
+        f.render_widget(
+            Paragraph::new(app.status.clone())
+                .block(Block::default().borders(Borders::ALL).title("Note")),
+            area,
+        );
     }
 }
 
-fn render_prompt(f: &mut ratatui::Frame, area: Rect, app: &mut App, setting: &crate::settings::SettingDefinition) {
+fn render_prompt(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    app: &mut App,
+    setting: &crate::settings::SettingDefinition,
+) {
     match &setting.prompt {
-        Prompt::Select { message, options, .. } => {
-            let items: Vec<ListItem> = options.iter().map(|o| ListItem::new(format!("{} — {}", o.label, o.hint))).collect();
+        Prompt::Select {
+            message, options, ..
+        } => {
+            let items: Vec<ListItem> = options
+                .iter()
+                .map(|o| ListItem::new(format!("{} — {}", o.label, o.hint)))
+                .collect();
             let (list, mut state) = list_state(message, items, app.prompt_idx);
             f.render_stateful_widget(list, area, &mut state);
             app.prompt_idx = state.selected().unwrap_or(0);
             app.list_idx = app.prompt_idx;
         }
-        Prompt::Text { message, placeholder, .. } => {
-            let body = if app.input.is_empty() { format!("{} (e.g. {})", message, placeholder) } else { app.input.clone() };
-            let p = Paragraph::new(body).block(Block::default().borders(Borders::ALL).title(*message)).wrap(Wrap { trim: false });
+        Prompt::Text {
+            message,
+            placeholder,
+            ..
+        } => {
+            let body = if app.input.is_empty() {
+                format!("{} (e.g. {})", message, placeholder)
+            } else {
+                app.input.clone()
+            };
+            let p = Paragraph::new(body)
+                .block(Block::default().borders(Borders::ALL).title(*message))
+                .wrap(Wrap { trim: false });
             f.render_widget(p, area);
         }
         Prompt::Confirm { message, .. } => {
-            let msg = if app.confirm_yes { format!("{}: [Yes] /  No ", message) } else { format!("{}:  Yes  / [No]", message) };
-            let p = Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Confirm"));
+            let msg = if app.confirm_yes {
+                format!("{}: [Yes] /  No ", message)
+            } else {
+                format!("{}:  Yes  / [No]", message)
+            };
+            let p =
+                Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Confirm"));
             f.render_widget(p, area);
         }
     }
 }
 
-fn list_state<'a>(title: &'a str, items: Vec<ListItem<'a>>, selected: usize) -> (List<'a>, ListState) {
+fn list_state<'a>(
+    title: &'a str,
+    items: Vec<ListItem<'a>>,
+    selected: usize,
+) -> (List<'a>, ListState) {
     let mut state = ListState::default();
-    if !items.is_empty() { state.select(Some(selected.min(items.len() - 1))); }
+    if !items.is_empty() {
+        state.select(Some(selected.min(items.len() - 1)));
+    }
     let list = List::new(items)
         .block(Block::default().borders(Borders::ALL).title(title))
-        .highlight_style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))
+        .highlight_style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
         .highlight_symbol("> ");
     (list, state)
 }
 
 fn help(text: &str) -> Paragraph<'_> {
-    Paragraph::new(text).style(Style::default().fg(Color::DarkGray)).block(Block::default().borders(Borders::ALL))
+    Paragraph::new(text)
+        .style(Style::default().fg(Color::DarkGray))
+        .block(Block::default().borders(Borders::ALL))
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
-    let popup_layout = Layout::default().direction(Direction::Vertical)
-        .constraints([Constraint::Percentage((100 - percent_y) / 2), Constraint::Percentage(percent_y), Constraint::Percentage((100 - percent_y) / 2)]).split(r);
-    Layout::default().direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage((100 - percent_x) / 2), Constraint::Percentage(percent_x), Constraint::Percentage((100 - percent_x) / 2)]).split(popup_layout[1])[1]
+    let popup_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(r);
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(popup_layout[1])[1]
 }
 
 fn installer_programs() -> [(&'static str, &'static str); 5] {
@@ -650,11 +953,19 @@ fn installer_programs() -> [(&'static str, &'static str); 5] {
 fn removable_features() -> [(&'static str, &'static str, &'static str); 6] {
     [
         ("terminalIcons", "PowerShell file icons", "terminal icons"),
-        ("historyPreview", "Command history preview", "command history preview"),
+        (
+            "historyPreview",
+            "Command history preview",
+            "command history preview",
+        ),
         ("lazyGit", "Lazy Git (lg)", "lazy git"),
         ("crossDriveCd", "Smart cd (zoxide-style)", "cross-drive cd"),
         ("treeListing", "Tree-style ls", "tree-style ls"),
-        ("powershellAliases", "PowerShell aliases", "powershell aliases"),
+        (
+            "powershellAliases",
+            "PowerShell aliases",
+            "powershell aliases",
+        ),
     ]
 }
 

@@ -1,4 +1,4 @@
-use crate::settings::{SETTINGS, SettingValue};
+use crate::settings::{SettingValue, SETTINGS};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -26,7 +26,9 @@ pub fn build_summary_sections(answers: &HashMap<String, SettingValue>) -> Vec<Su
             });
         }
         if let Some(section) = sections.last_mut() {
-            section.rows.push((setting.label.to_string(), (setting.summarize)(value)));
+            section
+                .rows
+                .push((setting.label.to_string(), (setting.summarize)(value)));
         }
     }
     sections

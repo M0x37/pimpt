@@ -4,9 +4,8 @@
 
 use crate::powershell::profile::add_powershell_profile_block;
 
-const TREE_LISTING_ALIAS_LINES: &[&str] = &[
-    r#"Remove-Item Alias:ls -Force -ErrorAction SilentlyContinue"#,
-];
+const TREE_LISTING_ALIAS_LINES: &[&str] =
+    &[r#"Remove-Item Alias:ls -Force -ErrorAction SilentlyContinue"#];
 
 const TREE_LISTING_LINES: &[&str] = &[
     r#"function ls {"#,

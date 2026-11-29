@@ -6,7 +6,11 @@ use tempfile::tempdir;
 #[test]
 fn test_set_setting_preserves_comments() {
     let content = "{\n    // comment\n    \"profiles\": {\n        \"defaults\": {\n            \"background\": \"#000000\"\n        }\n    }\n}";
-    let result = set_setting(content, &["profiles", "defaults", "background"], &json!("#2E3440"));
+    let result = set_setting(
+        content,
+        &["profiles", "defaults", "background"],
+        &json!("#2E3440"),
+    );
     assert!(result.is_ok());
     let out = result.unwrap();
     assert!(out.contains("// comment"));
@@ -27,7 +31,10 @@ fn test_restore_invalid_backup_errors_no_change() {
     fs::write(&settings_path, "{\n  \"profiles\": {}\n}").unwrap();
     fs::write(&backup_path, "{ not valid jsonc").unwrap();
 
-    let err = restore_settings_backup(settings_path.to_str().unwrap(), backup_path.to_str().unwrap());
+    let err = restore_settings_backup(
+        settings_path.to_str().unwrap(),
+        backup_path.to_str().unwrap(),
+    );
     assert!(err.is_err());
     let current = fs::read_to_string(&settings_path).unwrap();
     assert!(current.contains("\"profiles\""));

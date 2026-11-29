@@ -59,7 +59,10 @@ fn test_summarize_transparency() {
     use pimpt::settings::SettingValue;
     let cases: Vec<(SettingValue, &str)> = vec![
         (SettingValue::Str("off".to_string()), "Off"),
-        (SettingValue::Str("0".to_string()), "Fully transparent content"),
+        (
+            SettingValue::Str("0".to_string()),
+            "Fully transparent content",
+        ),
         (SettingValue::Str("80".to_string()), "Acrylic · 80% opacity"),
     ];
     for (value, expected) in cases {
