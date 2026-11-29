@@ -9,10 +9,12 @@ use crossterm::terminal::{
 };
 use crossterm::ExecutableCommand;
 use ratatui::backend::CrosstermBackend;
-use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Wrap,
+};
 use ratatui::Terminal;
 
 use crate::fonts::{can_install_font, install_font, is_font_installed};
@@ -773,404 +775,674 @@ fn regex_like_hex(s: &str) -> bool {
     s.len() == 6 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
+fn theme() -> Theme {
+    Theme::default()
+}
+
+#[derive(Clone, Copy)]
+struct Theme {
+    accent: Color,
+    accent_soft: Color,
+    accent_dim: Color,
+    text: Color,
+    muted: Color,
+    dim: Color,
+    ok: Color,
+    warn: Color,
+    err: Color,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            accent: Color::Rgb(122, 162, 247),
+            accent_soft: Color::Rgb(125, 207, 255),
+            accent_dim: Color::Rgb(61, 89, 161),
+            text: Color::Rgb(192, 202, 245),
+            muted: Color::Rgb(122, 132, 170),
+            dim: Color::Rgb(86, 95, 137),
+            ok: Color::Rgb(158, 206, 106),
+            warn: Color::Rgb(224, 175, 104),
+            err: Color::Rgb(247, 118, 142),
+        }
+    }
+}
+
+fn panel_block<'a>(title: &'a str, t: Theme) -> Block<'a> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(t.accent_dim))
+        .title(Line::from(vec![
+            Span::styled(" ", Style::default().fg(t.accent)),
+            Span::styled(
+                title,
+                Style::default()
+                    .fg(t.accent_soft)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" ", Style::default().fg(t.accent)),
+        ]))
+        .padding(Padding::horizontal(1))
+}
+
 fn draw(f: &mut ratatui::Frame, app: &mut App) {
-    let chunks = Layout::default()
+    let t = theme();
+    let area = f.area();
+    f.render_widget(
+        Block::default().style(Style::default().bg(Color::Rgb(22, 22, 30))),
+        area,
+    );
+
+    let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
-            Constraint::Min(1),
+            Constraint::Length(5),
+            Constraint::Min(10),
             Constraint::Length(3),
         ])
-        .split(f.area());
+        .split(area);
 
-    let modified = app.answers.len();
-    let title = Paragraph::new(Line::from(vec![
-        Span::styled(
-            "  ✦ PIMPT  ",
-            Style::default()
-                .fg(Color::Rgb(20, 20, 30))
-                .bg(Color::Rgb(120, 220, 255))
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  "),
-        Span::styled(
-            "Windows Terminal, beautifully configured",
-            Style::default().fg(Color::Rgb(220, 235, 255)),
-        ),
-        Span::raw("   "),
-        Span::styled("◆ ", Style::default().fg(Color::Rgb(120, 220, 255))),
-        Span::styled(
-            format!("{} customized", modified),
-            Style::default().fg(Color::Rgb(160, 170, 190)),
-        ),
-    ]))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(80, 140, 180))),
-    );
-    f.render_widget(title, chunks[0]);
+    render_header(f, outer[0], app, t);
 
     match &app.screen.clone() {
-        Screen::Areas => {
-            let items: Vec<ListItem> = app
-                .areas
-                .iter()
-                .enumerate()
-                .map(|(i, (label, kind))| {
-                    let hint = match kind {
-                        SettingGroupOrSpecial::Group(_) => "Configure settings",
-                        SettingGroupOrSpecial::Installer => "Install programs via winget",
-                        SettingGroupOrSpecial::Other => "Backups and recovery",
-                        SettingGroupOrSpecial::Remove => "Remove PowerShell features",
-                        SettingGroupOrSpecial::Done => "Review and apply",
-                    };
-                    let style = if i == app.list_idx {
-                        Style::default()
-                            .fg(Color::Cyan)
-                            .add_modifier(Modifier::BOLD)
-                    } else {
-                        Style::default().fg(Color::White)
-                    };
-                    ListItem::new(Line::from(vec![
-                        Span::styled(format!("{:<16}", label), style),
-                        Span::styled(format!("  {}", hint), Style::default().fg(Color::DarkGray)),
-                    ]))
-                })
-                .collect();
-            let (list, mut state) = list_state("pimpt — choose an area", items, app.list_idx);
-            f.render_stateful_widget(list, chunks[1], &mut state);
-            app.list_idx = state.selected().unwrap_or(app.list_idx);
-            app.area_idx = app.list_idx;
-            f.render_widget(
-                help("↑/↓ navigate · Enter open · q quit · make it yours"),
-                chunks[2],
-            );
-        }
-        Screen::Settings { group } => {
-            let settings = app.settings_for_group(*group);
-            let mut items: Vec<ListItem> = Vec::new();
-            for s in &settings {
-                let selected = app.answers.get(s.id);
-                let value = selected
-                    .map(|v| (s.summarize)(v))
-                    .unwrap_or_else(|| "default".to_string());
-                let (marker, marker_style, value_style) = if selected.is_some() {
-                    (
-                        "?",
-                        Style::default().fg(Color::Rgb(120, 220, 255)),
-                        Style::default()
-                            .fg(Color::Rgb(180, 230, 255))
-                            .add_modifier(Modifier::BOLD),
-                    )
-                } else {
-                    (
-                        "?",
-                        Style::default().fg(Color::Rgb(90, 100, 120)),
-                        Style::default().fg(Color::Rgb(120, 130, 150)),
-                    )
-                };
-                items.push(ListItem::new(Line::from(vec![
-                    Span::styled(format!(" {}  ", marker), marker_style),
-                    Span::styled(
-                        format!("{:<28}", s.label),
-                        Style::default().fg(Color::Rgb(235, 240, 245)),
-                    ),
-                    Span::styled(value, value_style),
-                ])));
-            }
-            items.push(ListItem::new(Line::from(vec![
-                Span::styled(" ?  ", Style::default().fg(Color::Rgb(120, 130, 150))),
-                Span::styled(
-                    "Back to areas",
-                    Style::default().fg(Color::Rgb(150, 160, 175)),
-                ),
-            ])));
-
-            let title = format!("{}  ?  {} settings", group.as_str(), settings.len());
-            let (list, mut state) = list_state(&title, items, app.list_idx);
-            f.render_stateful_widget(list, chunks[1], &mut state);
-            app.list_idx = state.selected().unwrap_or(0);
-
-            let detail = if app.list_idx < settings.len() {
-                let s = settings[app.list_idx];
-                let cur = app
-                    .answers
-                    .get(s.id)
-                    .map(|v| (s.summarize)(v))
-                    .unwrap_or_else(|| "default".to_string());
-                format!(
-                    "{}  ?  {}  ?  Enter edit  ?  r reset  ?  Esc back",
-                    s.label, cur
-                )
-            } else {
-                "Enter to go back  ?  Esc areas".to_string()
-            };
-            f.render_widget(help(&detail), chunks[2]);
-        }
+        Screen::Areas => render_areas(f, outer[1], app, t),
+        Screen::Settings { group } => render_settings(f, outer[1], app, *group, t),
         Screen::Prompt { setting_id } => {
             let setting = SETTINGS.iter().find(|s| s.id == *setting_id).unwrap();
-            render_prompt(f, chunks[1], app, setting);
-            f.render_widget(
-                help("Enter confirm · Esc cancel · q quit (text prompts: type value)"),
-                chunks[2],
-            );
+            render_prompt(f, outer[1], app, setting, t);
         }
-        Screen::Summary => {
-            let sections = build_summary_sections(&app.answers);
-            let mut lines = Vec::new();
-            for sec in sections {
-                lines.push(Line::from(Span::styled(
-                    sec.group,
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                )));
-                for (k, v) in sec.rows {
-                    lines.push(Line::from(format!("  {}: {}", k, v)));
-                }
-                lines.push(Line::from(""));
-            }
-            if lines.is_empty() {
-                lines.push(Line::from("No settings selected."));
-            }
-            let p = Paragraph::new(lines)
-                .block(Block::default().borders(Borders::ALL).title("Summary"))
-                .wrap(Wrap { trim: false });
-            f.render_widget(p, chunks[1]);
-            f.render_widget(help("Enter continue · Esc back"), chunks[2]);
-        }
-        Screen::ConfirmApply => {
-            let lines = vec![
-                Line::from(""),
-                Line::from(Span::styled(
-                    "Apply these settings to Windows Terminal?",
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                )),
-                Line::from(""),
-                Line::from(vec![
-                    Span::styled(
-                        if app.confirm_yes {
-                            " [ Yes ] "
-                        } else {
-                            "   Yes   "
-                        },
-                        if app.confirm_yes {
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::Green)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(Color::Gray)
-                        },
-                    ),
-                    Span::raw("   "),
-                    Span::styled(
-                        if !app.confirm_yes {
-                            " [ No ] "
-                        } else {
-                            "   No   "
-                        },
-                        if !app.confirm_yes {
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::Red)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(Color::Gray)
-                        },
-                    ),
-                ]),
-                Line::from(""),
-                Line::from(Span::styled(
-                    "A backup is created before writing settings.json.",
-                    Style::default().fg(Color::DarkGray),
-                )),
-            ];
-            let p = Paragraph::new(lines)
-                .alignment(ratatui::layout::Alignment::Center)
-                .block(
-                    Block::default()
-                        .borders(Borders::ALL)
-                        .border_style(Style::default().fg(Color::Yellow))
-                        .title(" Confirm "),
-                );
-            f.render_widget(p, chunks[1]);
-            f.render_widget(
-                help("←/→ or y/n toggle · Enter confirm · Esc cancel"),
-                chunks[2],
-            );
-        }
-        Screen::Other => {
-            let items = vec![
-                ListItem::new("Restore settings backup"),
-                ListItem::new("Back"),
-            ];
-            let (list, mut state) = list_state("Other", items, app.list_idx);
-            f.render_stateful_widget(list, chunks[1], &mut state);
-            app.list_idx = state.selected().unwrap_or(0);
-            f.render_widget(help("Enter select · Esc back"), chunks[2]);
-        }
-        Screen::RestoreBackup => {
-            let backups = app
-                .settings_path
-                .as_deref()
-                .map(list_settings_backups)
-                .unwrap_or_default();
-            let mut items: Vec<ListItem> = backups
-                .iter()
-                .map(|b| ListItem::new(format!("{} - {}", b.created_at, b.path)))
-                .collect();
-            if items.is_empty() {
-                items.push(ListItem::new("No backups found"));
-            }
-            items.push(ListItem::new("Back"));
-            let (list, mut state) = list_state("Restore backup", items, app.list_idx);
-            f.render_stateful_widget(list, chunks[1], &mut state);
-            app.list_idx = state.selected().unwrap_or(0);
-            f.render_widget(help("Enter restore · Esc back"), chunks[2]);
-        }
-        Screen::Installer | Screen::Remove => {
-            let (title, items) = if matches!(app.screen, Screen::Installer) {
-                (
-                    "Installer",
-                    vec![
-                        "Git",
-                        "Python",
-                        "Node.js",
-                        "VS Code",
-                        "Docker Desktop",
-                        "Back",
-                    ],
-                )
-            } else {
-                (
-                    "Remove",
-                    vec![
-                        "Terminal Icons",
-                        "History Preview",
-                        "Lazy Git",
-                        "Cross-drive cd",
-                        "Tree listing",
-                        "PowerShell aliases",
-                        "Back",
-                    ],
-                )
-            };
-            let items: Vec<ListItem> = items.into_iter().map(ListItem::new).collect();
-            let (list, mut state) = list_state(title, items, app.list_idx);
-            f.render_stateful_widget(list, chunks[1], &mut state);
-            app.list_idx = state.selected().unwrap_or(0);
-            f.render_widget(help("Enter select · Esc back"), chunks[2]);
-        }
-        Screen::FontInstallConfirm { font_family, .. } => {
-            let msg = if app.confirm_yes {
-                format!(
-                    "{} is not installed. Install it now? [Yes] /  No ",
-                    font_family
-                )
-            } else {
-                format!(
-                    "{} is not installed. Install it now?  Yes  / [No]",
-                    font_family
-                )
-            };
-            let p = Paragraph::new(msg)
-                .block(Block::default().borders(Borders::ALL).title("Install font"));
-            f.render_widget(p, chunks[1]);
-            f.render_widget(
-                help("?/? or y/n toggle ? Enter confirm ? Esc back"),
-                chunks[2],
-            );
-        }
-        Screen::ConfirmRestore { backup_label, .. } => {
-            let lines = vec![
-                Line::from(""),
-                Line::from(Span::styled(
-                    "Restore this settings backup?",
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                )),
-                Line::from(Span::styled(
-                    backup_label.clone(),
-                    Style::default().fg(Color::DarkGray),
-                )),
-                Line::from(""),
-                Line::from(vec![
-                    Span::styled(
-                        if app.confirm_yes {
-                            " [ Yes ] "
-                        } else {
-                            "   Yes   "
-                        },
-                        if app.confirm_yes {
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::Green)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(Color::Gray)
-                        },
-                    ),
-                    Span::raw("   "),
-                    Span::styled(
-                        if !app.confirm_yes {
-                            " [ No ] "
-                        } else {
-                            "   No   "
-                        },
-                        if !app.confirm_yes {
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::Red)
-                                .add_modifier(Modifier::BOLD)
-                        } else {
-                            Style::default().fg(Color::Gray)
-                        },
-                    ),
-                ]),
-            ];
-            let p = Paragraph::new(lines)
-                .alignment(ratatui::layout::Alignment::Center)
-                .block(
-                    Block::default()
-                        .borders(Borders::ALL)
-                        .border_style(Style::default().fg(Color::Yellow))
-                        .title(" Confirm restore "),
-                );
-            f.render_widget(p, chunks[1]);
-            f.render_widget(
-                help("?/? or y/n toggle ? Enter confirm ? Esc cancel"),
-                chunks[2],
-            );
-        }
+        Screen::Summary => render_summary(f, outer[1], app, t),
+        Screen::ConfirmApply => render_confirm(
+            f,
+            outer[1],
+            app,
+            "Apply these settings to Windows Terminal?",
+            "A backup is created before writing settings.json.",
+            t,
+        ),
+        Screen::Other => render_simple_list(
+            f,
+            outer[1],
+            app,
+            "Other",
+            vec!["Restore settings backup", "Back"],
+            t,
+        ),
+        Screen::RestoreBackup => render_restore(f, outer[1], app, t),
+        Screen::ConfirmRestore { backup_label, .. } => render_confirm(
+            f,
+            outer[1],
+            app,
+            "Restore this settings backup?",
+            backup_label,
+            t,
+        ),
+        Screen::Installer => render_simple_list(
+            f,
+            outer[1],
+            app,
+            "Installer",
+            vec![
+                "Git",
+                "Python",
+                "Node.js",
+                "Visual Studio Code",
+                "Docker Desktop",
+                "Back",
+            ],
+            t,
+        ),
+        Screen::Remove => render_simple_list(
+            f,
+            outer[1],
+            app,
+            "Remove",
+            vec![
+                "PowerShell file icons",
+                "Command history preview",
+                "Lazy Git (lg)",
+                "Smart cd (zoxide-style)",
+                "Tree-style ls",
+                "PowerShell aliases",
+                "Back",
+            ],
+            t,
+        ),
+        Screen::FontInstallConfirm { font_family, .. } => render_confirm(
+            f,
+            outer[1],
+            app,
+            "Install font?",
+            &format!("{} is not installed. Install it now?", font_family),
+            t,
+        ),
         Screen::Message {
             title,
             body,
             is_error,
-        } => {
-            let color = if *is_error { Color::Red } else { Color::Green };
-            let p = Paragraph::new(body.clone())
-                .style(Style::default().fg(color))
-                .block(Block::default().borders(Borders::ALL).title(title.clone()))
-                .wrap(Wrap { trim: false });
-            f.render_widget(p, chunks[1]);
-            f.render_widget(help("Enter/Esc continue"), chunks[2]);
-        }
+        } => render_message_screen(f, outer[1], title, body, *is_error, t),
     }
 
+    render_footer(f, outer[2], app, t);
+
     if !app.status.is_empty() {
-        let area = centered_rect(60, 20, f.area());
-        f.render_widget(Clear, area);
-        f.render_widget(
-            Paragraph::new(app.status.clone())
-                .block(Block::default().borders(Borders::ALL).title("Note")),
-            area,
-        );
+        let popup = centered_rect(62, 18, area);
+        f.render_widget(Clear, popup);
+        let p = Paragraph::new(app.status.clone())
+            .style(Style::default().fg(t.warn))
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: true })
+            .block(panel_block("Status", t).border_style(Style::default().fg(t.warn)));
+        f.render_widget(p, popup);
     }
+}
+
+fn render_header(f: &mut ratatui::Frame, area: Rect, app: &App, t: Theme) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(40), Constraint::Length(34)])
+        .split(area);
+
+    let logo = vec![
+        Line::from(vec![
+            Span::styled(
+                "  █▀█ █ █▀▄▀█ █▀█ ▀█▀ ",
+                Style::default()
+                    .fg(t.accent_soft)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  Windows Terminal setup", Style::default().fg(t.muted)),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  █▀▀ █ █ ▀ █ █▀▀  █  ",
+                Style::default().fg(t.accent).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  beautiful, safe, fast", Style::default().fg(t.dim)),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  ▀   ▀ ▀   ▀ ▀    ▀  ",
+                Style::default()
+                    .fg(t.accent_dim)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  ", Style::default()),
+            Span::styled(
+                screen_breadcrumb(&app.screen),
+                Style::default().fg(t.accent_soft),
+            ),
+        ]),
+    ];
+    f.render_widget(
+        Paragraph::new(logo).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(Style::default().fg(t.accent_dim))
+                .padding(Padding::vertical(0)),
+        ),
+        cols[0],
+    );
+
+    let modified = app.answers.len();
+    let settings_path = app
+        .settings_path
+        .as_deref()
+        .and_then(|p| std::path::Path::new(p).file_name())
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "not found".to_string());
+    let info = vec![
+        Line::from(vec![
+            Span::styled(" customized ", Style::default().fg(t.muted)),
+            Span::styled(
+                format!("{}", modified),
+                Style::default()
+                    .fg(t.accent_soft)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled(" settings   ", Style::default().fg(t.muted)),
+            Span::styled(settings_path, Style::default().fg(t.text)),
+        ]),
+        Line::from(vec![
+            Span::styled(" mode       ", Style::default().fg(t.muted)),
+            Span::styled(
+                if matches!(app.screen, Screen::Areas) {
+                    "main menu"
+                } else {
+                    "editing"
+                },
+                Style::default().fg(t.ok),
+            ),
+        ]),
+    ];
+    f.render_widget(
+        Paragraph::new(info)
+            .alignment(Alignment::Left)
+            .block(panel_block("Session", t)),
+        cols[1],
+    );
+}
+
+fn screen_breadcrumb(screen: &Screen) -> String {
+    match screen {
+        Screen::Areas => "home".to_string(),
+        Screen::Settings { group } => format!("home / {}", group.as_str().to_lowercase()),
+        Screen::Prompt { setting_id } => format!("home / edit / {}", setting_id),
+        Screen::FontInstallConfirm { .. } => "home / font install".to_string(),
+        Screen::Summary => "home / summary".to_string(),
+        Screen::ConfirmApply => "home / confirm apply".to_string(),
+        Screen::Other => "home / other".to_string(),
+        Screen::RestoreBackup => "home / restore backup".to_string(),
+        Screen::ConfirmRestore { .. } => "home / confirm restore".to_string(),
+        Screen::Installer => "home / installer".to_string(),
+        Screen::Remove => "home / remove".to_string(),
+        Screen::Message { title, .. } => format!("home / {}", title.to_lowercase()),
+    }
+}
+
+fn render_areas(f: &mut ratatui::Frame, area: Rect, app: &mut App, t: Theme) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(52), Constraint::Percentage(48)])
+        .split(area);
+
+    let items: Vec<ListItem> = app
+        .areas
+        .iter()
+        .enumerate()
+        .map(|(i, (label, kind))| {
+            let (icon, hint, configured) = area_meta(app, *kind);
+            let selected = i == app.list_idx;
+            let label_style = if selected {
+                Style::default()
+                    .fg(Color::Rgb(22, 22, 30))
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(t.text).add_modifier(Modifier::BOLD)
+            };
+            let hint_style = if selected {
+                Style::default().fg(Color::Rgb(40, 50, 70))
+            } else {
+                Style::default().fg(t.dim)
+            };
+            let badge_style = if selected {
+                Style::default().fg(Color::Rgb(30, 40, 60))
+            } else {
+                Style::default().fg(t.accent_soft)
+            };
+            ListItem::new(Line::from(vec![
+                Span::styled(format!(" {} ", icon), badge_style),
+                Span::styled(format!("{:<16}", label), label_style),
+                Span::styled(format!(" {:<28}", hint), hint_style),
+                Span::styled(configured, badge_style),
+            ]))
+        })
+        .collect();
+    let (list, mut state) = styled_list("Navigate", items, app.list_idx, t);
+    f.render_stateful_widget(list, cols[0], &mut state);
+    app.list_idx = state.selected().unwrap_or(app.list_idx);
+    app.area_idx = app.list_idx;
+
+    let (title, body) = area_detail(app, app.areas[app.area_idx].1, t);
+    let detail = Paragraph::new(body)
+        .wrap(Wrap { trim: false })
+        .block(panel_block(&title, t));
+    f.render_widget(detail, cols[1]);
+}
+
+fn area_meta(app: &App, kind: SettingGroupOrSpecial) -> (&'static str, &'static str, String) {
+    match kind {
+        SettingGroupOrSpecial::Group(g) => {
+            let defs = app.settings_for_group(g);
+            let count = defs
+                .iter()
+                .filter(|s| app.answers.contains_key(s.id))
+                .count();
+            let icon = match g {
+                SettingGroup::Appearance => "??",
+                SettingGroup::Colors => "??",
+                SettingGroup::WindowTabs => "??",
+                SettingGroup::Profile => "??",
+                SettingGroup::Behavior => "?",
+                SettingGroup::Features => "?",
+                SettingGroup::Other => "??",
+            };
+            (
+                icon,
+                "Configure terminal settings",
+                format!("{}/{}", count, defs.len()),
+            )
+        }
+        SettingGroupOrSpecial::Installer => ("📦", "Install programs via winget", String::new()),
+        SettingGroupOrSpecial::Other => ("🛟", "Backups and recovery", String::new()),
+        SettingGroupOrSpecial::Remove => ("🧹", "Remove PowerShell features", String::new()),
+        SettingGroupOrSpecial::Done => ("🚀", "Review and apply changes", String::new()),
+    }
+}
+
+fn area_detail(app: &App, kind: SettingGroupOrSpecial, t: Theme) -> (String, Vec<Line<'static>>) {
+    match kind {
+        SettingGroupOrSpecial::Group(g) => {
+            let defs = app.settings_for_group(g);
+            let mut lines = vec![
+                Line::from(Span::styled(
+                    group_tagline(g),
+                    Style::default()
+                        .fg(t.accent_soft)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+            ];
+            for s in defs.iter().take(8) {
+                let val = app
+                    .answers
+                    .get(s.id)
+                    .map(|v| (s.summarize)(v))
+                    .unwrap_or_else(|| "default".to_string());
+                let is_set = app.answers.contains_key(s.id);
+                lines.push(Line::from(vec![
+                    Span::styled(
+                        if is_set { " ◆ " } else { " ◇ " },
+                        Style::default().fg(if is_set { t.accent_soft } else { t.dim }),
+                    ),
+                    Span::styled(format!("{:<24}", s.label), Style::default().fg(t.text)),
+                    Span::styled(
+                        val,
+                        Style::default().fg(if is_set { t.ok } else { t.muted }),
+                    ),
+                ]));
+            }
+            if defs.len() > 8 {
+                lines.push(Line::from(Span::styled(
+                    format!("   … +{} more", defs.len() - 8),
+                    Style::default().fg(t.dim),
+                )));
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(Span::styled(
+                "Press Enter to customize this area",
+                Style::default().fg(t.muted),
+            )));
+            (group_title(g).to_string(), lines)
+        }
+        SettingGroupOrSpecial::Installer => (
+            "Installer".to_string(),
+            vec![
+                Line::from(Span::styled(
+                    "Install developer tools with winget.",
+                    Style::default()
+                        .fg(t.accent_soft)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(" • Git", Style::default().fg(t.text))),
+                Line::from(Span::styled(" • Python", Style::default().fg(t.text))),
+                Line::from(Span::styled(" • Node.js", Style::default().fg(t.text))),
+                Line::from(Span::styled(
+                    " • Visual Studio Code",
+                    Style::default().fg(t.text),
+                )),
+                Line::from(Span::styled(
+                    " • Docker Desktop",
+                    Style::default().fg(t.text),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Uses winget with silent install flags.",
+                    Style::default().fg(t.muted),
+                )),
+            ],
+        ),
+        SettingGroupOrSpecial::Other => (
+            "Other".to_string(),
+            vec![
+                Line::from(Span::styled(
+                    "Recovery and maintenance.",
+                    Style::default()
+                        .fg(t.accent_soft)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Restore a settings.json backup created by pimpt.",
+                    Style::default().fg(t.text),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Backups are created automatically before writes.",
+                    Style::default().fg(t.muted),
+                )),
+            ],
+        ),
+        SettingGroupOrSpecial::Remove => (
+            "Remove".to_string(),
+            vec![
+                Line::from(Span::styled(
+                    "Clean up PowerShell profile features.",
+                    Style::default()
+                        .fg(t.accent_soft)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Removes pimpt-managed profile blocks for selected features.",
+                    Style::default().fg(t.text),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Safe: only marked pimpt blocks are removed.",
+                    Style::default().fg(t.muted),
+                )),
+            ],
+        ),
+        SettingGroupOrSpecial::Done => (
+            "Ready to apply".to_string(),
+            vec![
+                Line::from(Span::styled(
+                    "Review your changes and apply them.",
+                    Style::default().fg(t.ok).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    format!(" {} setting(s) customized", app.answers.len()),
+                    Style::default().fg(t.text),
+                )),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "pimpt creates a backup before writing settings.json.",
+                    Style::default().fg(t.muted),
+                )),
+                Line::from(Span::styled(
+                    "PowerShell features are applied after settings write.",
+                    Style::default().fg(t.muted),
+                )),
+            ],
+        ),
+    }
+}
+
+fn group_title(g: SettingGroup) -> &'static str {
+    match g {
+        SettingGroup::Appearance => "Appearance",
+        SettingGroup::Colors => "Colors",
+        SettingGroup::WindowTabs => "Window & tabs",
+        SettingGroup::Profile => "Profile",
+        SettingGroup::Behavior => "Behavior",
+        SettingGroup::Features => "Features",
+        SettingGroup::Other => "Other",
+    }
+}
+
+fn group_tagline(g: SettingGroup) -> &'static str {
+    match g {
+        SettingGroup::Appearance => "Make it yours at first glance.",
+        SettingGroup::Colors => "Set the mood with color.",
+        SettingGroup::WindowTabs => "Shape how windows and tabs behave.",
+        SettingGroup::Profile => "Tune your shell profile.",
+        SettingGroup::Behavior => "Small tweaks, big quality of life.",
+        SettingGroup::Features => "Power up your PowerShell workflow.",
+        SettingGroup::Other => "Everything else, nicely organized.",
+    }
+}
+
+fn render_settings(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    app: &mut App,
+    group: SettingGroup,
+    t: Theme,
+) {
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(62), Constraint::Percentage(38)])
+        .split(area);
+
+    let settings = app.settings_for_group(group);
+    let mut items: Vec<ListItem> = Vec::new();
+    for s in &settings {
+        let selected = app.answers.get(s.id);
+        let value = selected
+            .map(|v| (s.summarize)(v))
+            .unwrap_or_else(|| "default".to_string());
+        let (marker, marker_style, value_style) = if selected.is_some() {
+            (
+                "◆",
+                Style::default().fg(t.accent_soft),
+                Style::default().fg(t.ok).add_modifier(Modifier::BOLD),
+            )
+        } else {
+            (
+                "◇",
+                Style::default().fg(t.dim),
+                Style::default().fg(t.muted),
+            )
+        };
+        items.push(ListItem::new(Line::from(vec![
+            Span::styled(format!(" {}  ", marker), marker_style),
+            Span::styled(format!("{:<28}", s.label), Style::default().fg(t.text)),
+            Span::styled(value, value_style),
+        ])));
+    }
+    items.push(ListItem::new(Line::from(vec![
+        Span::styled(" ↩  ", Style::default().fg(t.dim)),
+        Span::styled("Back to areas", Style::default().fg(t.muted)),
+    ])));
+
+    let title = format!("{}  ·  {} settings", group.as_str(), settings.len());
+    let (list, mut state) = styled_list(&title, items, app.list_idx, t);
+    f.render_stateful_widget(list, cols[0], &mut state);
+    app.list_idx = state.selected().unwrap_or(0);
+
+    let detail_lines = if app.list_idx < settings.len() {
+        let s = settings[app.list_idx];
+        let cur = app
+            .answers
+            .get(s.id)
+            .map(|v| (s.summarize)(v))
+            .unwrap_or_else(|| "default".to_string());
+        let mut lines = vec![
+            Line::from(Span::styled(
+                s.label,
+                Style::default()
+                    .fg(t.accent_soft)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from(vec![
+                Span::styled("Current  ", Style::default().fg(t.muted)),
+                Span::styled(
+                    cur,
+                    Style::default().fg(if app.answers.contains_key(s.id) {
+                        t.ok
+                    } else {
+                        t.dim
+                    }),
+                ),
+            ]),
+            Line::from(""),
+        ];
+        match &s.prompt {
+            Prompt::Select {
+                message, options, ..
+            } => {
+                lines.push(Line::from(Span::styled(
+                    *message,
+                    Style::default().fg(t.text),
+                )));
+                lines.push(Line::from(""));
+                for o in *options {
+                    let active = app.answers.get(s.id).and_then(|v| v.as_str()) == Some(o.value);
+                    lines.push(Line::from(vec![
+                        Span::styled(
+                            if active { " ● " } else { " ○ " },
+                            Style::default().fg(if active { t.ok } else { t.dim }),
+                        ),
+                        Span::styled(
+                            o.label,
+                            Style::default().fg(if active { t.text } else { t.muted }),
+                        ),
+                        Span::styled(format!("  {}", o.hint), Style::default().fg(t.dim)),
+                    ]));
+                }
+            }
+            Prompt::Text {
+                message,
+                placeholder,
+                ..
+            } => {
+                lines.push(Line::from(Span::styled(
+                    *message,
+                    Style::default().fg(t.text),
+                )));
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    format!("Example: {}", placeholder),
+                    Style::default().fg(t.dim),
+                )));
+            }
+            Prompt::Confirm { message, .. } => {
+                lines.push(Line::from(Span::styled(
+                    *message,
+                    Style::default().fg(t.text),
+                )));
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    "Toggle with Enter, or reset with r.",
+                    Style::default().fg(t.dim),
+                )));
+            }
+        }
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            "Enter edit  •  r reset  •  Esc back",
+            Style::default().fg(t.muted),
+        )));
+        lines
+    } else {
+        vec![
+            Line::from(Span::styled(
+                "Back to areas",
+                Style::default()
+                    .fg(t.accent_soft)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                "Return to the main menu.",
+                Style::default().fg(t.muted),
+            )),
+        ]
+    };
+    f.render_widget(
+        Paragraph::new(detail_lines)
+            .wrap(Wrap { trim: false })
+            .block(panel_block("Details", t)),
+        cols[1],
+    );
 }
 
 fn render_prompt(
@@ -1178,17 +1450,46 @@ fn render_prompt(
     area: Rect,
     app: &mut App,
     setting: &crate::settings::SettingDefinition,
+    t: Theme,
 ) {
+    let box_area = centered_rect(78, 70, area);
+    f.render_widget(Clear, box_area);
     match &setting.prompt {
         Prompt::Select {
             message, options, ..
         } => {
+            if app.bg_custom_input && setting.id == "background" {
+                let p = Paragraph::new(Line::from(vec![
+                    Span::styled("Hex color: ", Style::default().fg(t.muted)),
+                    Span::styled(
+                        app.input.clone(),
+                        Style::default()
+                            .fg(t.accent_soft)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled("▋", Style::default().fg(t.accent)),
+                ]))
+                .block(panel_block(message, t));
+                f.render_widget(p, box_area);
+                return;
+            }
             let items: Vec<ListItem> = options
                 .iter()
-                .map(|o| ListItem::new(format!("{} — {}", o.label, o.hint)))
+                .map(|o| {
+                    let active =
+                        app.answers.get(setting.id).and_then(|v| v.as_str()) == Some(o.value);
+                    ListItem::new(Line::from(vec![
+                        Span::styled(
+                            if active { " ● " } else { " ○ " },
+                            Style::default().fg(if active { t.ok } else { t.dim }),
+                        ),
+                        Span::styled(format!("{:<22}", o.label), Style::default().fg(t.text)),
+                        Span::styled(o.hint, Style::default().fg(t.muted)),
+                    ]))
+                })
                 .collect();
-            let (list, mut state) = list_state(message, items, app.prompt_idx);
-            f.render_stateful_widget(list, area, &mut state);
+            let (list, mut state) = styled_list(message, items, app.prompt_idx, t);
+            f.render_stateful_widget(list, box_area, &mut state);
             app.prompt_idx = state.selected().unwrap_or(0);
             app.list_idx = app.prompt_idx;
         }
@@ -1197,81 +1498,313 @@ fn render_prompt(
             placeholder,
             ..
         } => {
-            let body = if app.input.is_empty() {
-                format!("{} (e.g. {})", message, placeholder)
+            let display = if app.input.is_empty() {
+                Line::from(vec![
+                    Span::styled(*placeholder, Style::default().fg(t.dim)),
+                    Span::styled("▋", Style::default().fg(t.accent)),
+                ])
             } else {
-                app.input.clone()
+                Line::from(vec![
+                    Span::styled(app.input.clone(), Style::default().fg(t.text)),
+                    Span::styled("▋", Style::default().fg(t.accent)),
+                ])
             };
-            let p = Paragraph::new(body)
-                .block(Block::default().borders(Borders::ALL).title(*message))
-                .wrap(Wrap { trim: false });
-            f.render_widget(p, area);
+            let p = Paragraph::new(vec![
+                Line::from(Span::styled(*message, Style::default().fg(t.muted))),
+                Line::from(""),
+                display,
+            ])
+            .block(panel_block(setting.label, t))
+            .wrap(Wrap { trim: false });
+            f.render_widget(p, box_area);
         }
         Prompt::Confirm { message, .. } => {
-            let msg = if app.confirm_yes {
-                format!("{}: [Yes] /  No ", message)
-            } else {
-                format!("{}:  Yes  / [No]", message)
-            };
-            let p =
-                Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Confirm"));
-            f.render_widget(p, area);
+            let lines = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    *message,
+                    Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled(
+                        if app.confirm_yes {
+                            "  [ Yes ]  "
+                        } else {
+                            "    Yes    "
+                        },
+                        if app.confirm_yes {
+                            Style::default()
+                                .fg(Color::Rgb(22, 22, 30))
+                                .bg(t.ok)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(t.muted)
+                        },
+                    ),
+                    Span::raw("   "),
+                    Span::styled(
+                        if !app.confirm_yes {
+                            "  [ No ]  "
+                        } else {
+                            "    No    "
+                        },
+                        if !app.confirm_yes {
+                            Style::default()
+                                .fg(Color::Rgb(22, 22, 30))
+                                .bg(t.err)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(t.muted)
+                        },
+                    ),
+                ]),
+            ];
+            f.render_widget(
+                Paragraph::new(lines)
+                    .alignment(Alignment::Center)
+                    .block(panel_block(setting.label, t)),
+                box_area,
+            );
         }
     }
 }
 
-fn list_state<'a>(
+fn render_summary(f: &mut ratatui::Frame, area: Rect, app: &App, t: Theme) {
+    let sections = build_summary_sections(&app.answers);
+    let mut lines = Vec::new();
+    for sec in sections {
+        lines.push(Line::from(Span::styled(
+            format!(" {} ", sec.group),
+            Style::default()
+                .fg(Color::Rgb(22, 22, 30))
+                .bg(t.accent_soft)
+                .add_modifier(Modifier::BOLD),
+        )));
+        for (k, v) in sec.rows {
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {:<28}", k), Style::default().fg(t.muted)),
+                Span::styled(v, Style::default().fg(t.text)),
+            ]));
+        }
+        lines.push(Line::from(""));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "No settings selected. Go back and pick some options.",
+            Style::default().fg(t.muted),
+        )));
+    }
+    f.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .block(panel_block("Summary", t)),
+        area,
+    );
+}
+
+fn render_confirm(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    app: &App,
+    question: &str,
+    detail: &str,
+    t: Theme,
+) {
+    let box_area = centered_rect(70, 40, area);
+    f.render_widget(Clear, box_area);
+    let lines = vec![
+        Line::from(""),
+        Line::from(Span::styled(
+            question,
+            Style::default().fg(t.text).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(detail, Style::default().fg(t.muted))),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled(
+                if app.confirm_yes {
+                    "  [ Yes ]  "
+                } else {
+                    "    Yes    "
+                },
+                if app.confirm_yes {
+                    Style::default()
+                        .fg(Color::Rgb(22, 22, 30))
+                        .bg(t.ok)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(t.muted)
+                },
+            ),
+            Span::raw("    "),
+            Span::styled(
+                if !app.confirm_yes {
+                    "  [ No ]  "
+                } else {
+                    "    No    "
+                },
+                if !app.confirm_yes {
+                    Style::default()
+                        .fg(Color::Rgb(22, 22, 30))
+                        .bg(t.err)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(t.muted)
+                },
+            ),
+        ]),
+    ];
+    f.render_widget(
+        Paragraph::new(lines)
+            .alignment(Alignment::Center)
+            .block(panel_block("Confirm", t).border_style(Style::default().fg(t.warn))),
+        box_area,
+    );
+}
+
+fn render_simple_list(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    app: &mut App,
+    title: &str,
+    labels: Vec<&str>,
+    t: Theme,
+) {
+    let items: Vec<ListItem> = labels
+        .into_iter()
+        .map(|l| {
+            ListItem::new(Line::from(vec![
+                Span::styled("  ", Style::default()),
+                Span::styled(l, Style::default().fg(t.text)),
+            ]))
+        })
+        .collect();
+    let (list, mut state) = styled_list(title, items, app.list_idx, t);
+    f.render_stateful_widget(list, area, &mut state);
+    app.list_idx = state.selected().unwrap_or(0);
+}
+
+fn render_restore(f: &mut ratatui::Frame, area: Rect, app: &mut App, t: Theme) {
+    let backups = app
+        .settings_path
+        .as_deref()
+        .map(list_settings_backups)
+        .unwrap_or_default();
+    let mut items: Vec<ListItem> = backups
+        .iter()
+        .map(|b| {
+            ListItem::new(Line::from(vec![
+                Span::styled("  ", Style::default().fg(t.accent_soft)),
+                Span::styled(format!("{}  ", b.created_at), Style::default().fg(t.text)),
+                Span::styled(b.path.clone(), Style::default().fg(t.dim)),
+            ]))
+        })
+        .collect();
+    if backups.is_empty() {
+        items.push(ListItem::new(Line::from(Span::styled(
+            "  No backups found",
+            Style::default().fg(t.muted),
+        ))));
+    }
+    items.push(ListItem::new(Line::from(Span::styled(
+        "  Back",
+        Style::default().fg(t.muted),
+    ))));
+    let (list, mut state) = styled_list("Restore backup", items, app.list_idx, t);
+    f.render_stateful_widget(list, area, &mut state);
+    app.list_idx = state.selected().unwrap_or(0);
+}
+
+fn render_message_screen(
+    f: &mut ratatui::Frame,
+    area: Rect,
+    title: &str,
+    body: &str,
+    is_error: bool,
+    t: Theme,
+) {
+    let color = if is_error { t.err } else { t.ok };
+    let box_area = centered_rect(72, 36, area);
+    f.render_widget(Clear, box_area);
+    let p = Paragraph::new(body.to_string())
+        .style(Style::default().fg(color))
+        .alignment(Alignment::Center)
+        .wrap(Wrap { trim: false })
+        .block(panel_block(title, t).border_style(Style::default().fg(color)));
+    f.render_widget(p, box_area);
+}
+
+fn render_footer(f: &mut ratatui::Frame, area: Rect, app: &App, t: Theme) {
+    let text = footer_text(app);
+    let p = Paragraph::new(Line::from(vec![
+        Span::styled("  ", Style::default()),
+        Span::styled(
+            " keys ",
+            Style::default()
+                .fg(Color::Rgb(22, 22, 30))
+                .bg(t.accent_soft)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(text, Style::default().fg(t.muted)),
+    ]))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(t.accent_dim)),
+    );
+    f.render_widget(p, area);
+}
+
+fn footer_text(app: &App) -> String {
+    match &app.screen {
+        Screen::Areas => "↑/↓ navigate  •  Enter open  •  q quit".to_string(),
+        Screen::Settings { .. } => {
+            "↑/↓ navigate  •  Enter edit  •  r reset  •  Esc back  •  q quit".to_string()
+        }
+        Screen::Prompt { setting_id } => {
+            if app.bg_custom_input && *setting_id == "background" {
+                "type hex color  •  Enter confirm  •  Esc cancel".to_string()
+            } else {
+                "↑/↓ select  •  Enter confirm  •  Esc cancel  •  type for text".to_string()
+            }
+        }
+        Screen::FontInstallConfirm { .. }
+        | Screen::ConfirmApply
+        | Screen::ConfirmRestore { .. } => {
+            "←/→ or y/n  •  Enter confirm  •  Esc cancel".to_string()
+        }
+        Screen::Summary => "Enter continue  •  Esc back".to_string(),
+        Screen::RestoreBackup | Screen::Installer | Screen::Remove | Screen::Other => {
+            "↑/↓ navigate  •  Enter select  •  Esc back".to_string()
+        }
+        Screen::Message { .. } => "Enter/Esc continue".to_string(),
+    }
+}
+
+fn styled_list<'a>(
     title: &'a str,
     items: Vec<ListItem<'a>>,
     selected: usize,
+    t: Theme,
 ) -> (List<'a>, ListState) {
     let mut state = ListState::default();
     if !items.is_empty() {
         state.select(Some(selected.min(items.len() - 1)));
     }
     let list = List::new(items)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Rgb(70, 90, 120)))
-                .title(Line::from(vec![
-                    Span::styled(" ╭─ ", Style::default().fg(Color::Rgb(120, 220, 255))),
-                    Span::styled(
-                        title,
-                        Style::default()
-                            .fg(Color::Rgb(180, 230, 255))
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(" ─╮ ", Style::default().fg(Color::Rgb(120, 220, 255))),
-                ])),
-        )
+        .block(panel_block(title, t))
         .highlight_style(
             Style::default()
-                .fg(Color::Rgb(15, 20, 30))
-                .bg(Color::Rgb(120, 220, 255))
+                .fg(Color::Rgb(22, 22, 30))
+                .bg(t.accent_soft)
                 .add_modifier(Modifier::BOLD),
         )
-        .highlight_symbol("  ▸ ");
+        .highlight_symbol(" ▸ ");
     (list, state)
-}
-
-fn help(text: &str) -> Paragraph<'_> {
-    Paragraph::new(Line::from(vec![
-        Span::styled(
-            "  keys  ",
-            Style::default()
-                .fg(Color::Rgb(20, 20, 30))
-                .bg(Color::Rgb(120, 220, 255))
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  "),
-        Span::styled(text, Style::default().fg(Color::Rgb(170, 185, 205))),
-    ]))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Rgb(70, 90, 120))),
-    )
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
