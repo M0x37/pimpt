@@ -74,12 +74,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
-
-[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -600,19 +594,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jsonc"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8649e000bece3f9dd85edbfa47d676cb35351030b8de7eab11911d3d32ec7c0a"
-dependencies = [
- "anyhow",
- "jsonc-parser",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "jsonc-parser"
 version = "0.26.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -775,10 +756,11 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "pimpt"
 version = "0.2.0"
 dependencies = [
+ "base64",
  "clap",
  "crossterm",
  "ctrlc",
- "jsonc",
+ "jsonc-parser",
  "ratatui",
  "regex",
  "serde",
@@ -787,12 +769,6 @@ dependencies = [
  "tempfile",
  "ureq",
 ]
-
-[[package]]
-name = "pin-project-lite"
-version = "0.2.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
 name = "potential_utf"
@@ -1182,15 +1158,6 @@ checksum = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a"
 dependencies = [
  "displaydoc",
  "zerovec",
-]
-
-[[package]]
-name = "tokio"
-version = "1.54.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
-dependencies = [
- "pin-project-lite",
 ]
 
 [[package]]

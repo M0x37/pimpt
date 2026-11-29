@@ -3,6 +3,7 @@
 //! This is the logic layer, ported from the original TypeScript codebase. The
 //! interactive interface is a ratatui TUI driven from `src/main.rs`.
 
-pub mod settings;
+pub mod fonts;
 pub mod powershell;
+pub mod settings;
 pub mod wtsettings;

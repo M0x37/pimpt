@@ -1,0 +1,9 @@
+﻿# SDD ledger — plan: docs/superpowers/plans/2026-11-29-ratatui-rewrite.md
+
+Pre-flight: spec file docs/superpowers/specs/2026-11-29-ratatui-rewrite-design.md not found in repo; plan is authoritative. Rulings without spec are provisional.
+Pre-flight: no shared interfaces
+
+Task 1: complete (commits prior..1cece36, tests: cargo build && cargo run --quiet → PASS)
+Task 2: complete (commits 1cece36..a0795f9, tests: cargo test --test settings_test → 6 passed)
+Task 3: complete (commits a0795f9..e04be56, tests: cargo test --lib wtsettings → 3 passed)
+Task 4: complete (commits e04be56..feb57d2, tests: cargo build → PASS)
