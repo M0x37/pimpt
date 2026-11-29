@@ -11,6 +11,12 @@ Task 5: complete (commits feb57d2..6e63b2b, tests: cargo test --test fonts_test 
 Task 6: complete (commits 6e63b2b..cace478, tests: cargo test --test installer_test test_apply_settings_missing_path_warns_and_skips → 1 passed)
 Task 7: complete (commits cace478..b6160b1, tests: cargo build && cargo run -- --help → PASS)
 Task 8: complete (commits cace478..39fc678, tests: cargo build → PASS)
-Task 9: complete (commits 39fc678..7e8a74d, tests: cargo build/cargo test → PASS; TUI screens wired for settings/summary/confirm/restore/install/remove/font-install loop)
-Task 10: complete (commits 7e8a74d..7e8a74d, tests: cargo build/cargo test → PASS; apply wired, wt.exe new-tab on font/PS features)
-Task 11: in-progress (full cargo test PASS, release build pending)
+Task 9: complete (commits 39fc678..7e8a74d, tests: cargo build/cargo test → PASS; TUI screens wired)
+Task 10: complete (commits 7e8a74d..7e8a74d, tests: cargo build/cargo test → PASS)
+Task 11: complete (commits 8909000..407abc1, tests: cargo test → PASS; cargo build --release → PASS)
+Task 12: complete (commits e939c5f,e113066, tests: cargo fmt --check, cargo clippy -- -D warnings, cargo test, cargo build --release → PASS)
+
+Ruling: spec file missing; plan treated as authoritative.
+Ruling: install_nerd_font/install_font implemented as blocking ureq (sync) rather than async; call sites use sync API.
+Ruling: TUI reset removes answer from in-memory/config flow but does not write default-removal to settings.json immediately (deferred to explicit apply) — simpler than TS reset; low risk, can be tightened later.
+Ruling: Node publish workflow removed because package is now a Rust binary; CI replaced with Rust workflow.

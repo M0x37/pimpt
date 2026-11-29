@@ -17,7 +17,7 @@ use ratatui::Terminal;
 
 use crate::fonts::{can_install_font, install_font, is_font_installed};
 use crate::installer::{apply_answers, read_configured_answers, ApplyOptions};
-use crate::powershell::remove_powershell_profile_block;
+use crate::powershell::remove_powershell_profile_blocks;
 use crate::settings::{
     normalize_hex, Prompt, SettingGroup, SettingValue, BACKGROUND_CUSTOM, SETTINGS,
 };
@@ -43,6 +43,10 @@ enum Screen {
     ConfirmApply,
     Other,
     RestoreBackup,
+    ConfirmRestore {
+        backup_path: String,
+        backup_label: String,
+    },
     Installer,
     Remove,
     Message {
@@ -143,11 +147,36 @@ pub fn restore_terminal(terminal: &mut Tui) -> io::Result<()> {
     terminal.show_cursor()
 }
 
+struct TerminalGuard {
+    terminal: Tui,
+}
+
+impl TerminalGuard {
+    fn enter() -> Result<Self, String> {
+        Ok(Self {
+            terminal: init_terminal().map_err(|e| e.to_string())?,
+        })
+    }
+}
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        let _ = restore_terminal(&mut self.terminal);
+    }
+}
+
 pub fn run_tui() -> Result<(), String> {
-    let mut terminal = init_terminal().map_err(|e| e.to_string())?;
-    let res = run_app(&mut terminal);
-    let _ = restore_terminal(&mut terminal);
-    res
+    let mut guard = TerminalGuard::enter()?;
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_app(&mut guard.terminal)
+    }));
+    match res {
+        Ok(r) => r,
+        Err(panic) => {
+            drop(guard);
+            std::panic::resume_unwind(panic);
+        }
+    }
 }
 
 fn run_app(terminal: &mut Tui) -> Result<(), String> {
@@ -165,8 +194,16 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
         let Event::Key(key) = ev else {
             continue;
         };
-        if key.kind != KeyEventKind::Press {
+        if matches!(key.kind, KeyEventKind::Release) {
             continue;
+        }
+
+        if key
+            .modifiers
+            .contains(crossterm::event::KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'))
+        {
+            return Ok(());
         }
 
         if let Screen::Message { .. } = &app.screen {
@@ -185,12 +222,58 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
 
         match key.code {
             KeyCode::Char('q') if !matches!(app.screen, Screen::Prompt { .. }) => return Ok(()),
+            KeyCode::Char('Q') if !matches!(app.screen, Screen::Prompt { .. }) => return Ok(()),
             KeyCode::Esc => {
-                app.screen = Screen::Areas;
+                match &app.screen {
+                    Screen::ConfirmRestore { .. } => app.screen = Screen::RestoreBackup,
+                    Screen::Settings { .. }
+                    | Screen::Other
+                    | Screen::RestoreBackup
+                    | Screen::Installer
+                    | Screen::Remove
+                    | Screen::Summary
+                    | Screen::ConfirmApply => {
+                        app.screen = Screen::Areas;
+                    }
+                    Screen::Prompt { setting_id } => {
+                        if let Some(setting) = SETTINGS.iter().find(|s| s.id == *setting_id) {
+                            app.screen = Screen::Settings {
+                                group: setting.group,
+                            };
+                        } else {
+                            app.screen = Screen::Areas;
+                        }
+                    }
+                    Screen::FontInstallConfirm { setting_id, .. } => {
+                        app.screen = Screen::Prompt { setting_id };
+                    }
+                    Screen::Areas | Screen::Message { .. } => {}
+                }
                 app.status.clear();
             }
-            KeyCode::Down => move_sel(&mut app, 1),
-            KeyCode::Up => move_sel(&mut app, -1),
+            KeyCode::Down | KeyCode::Char('j') if !matches!(app.screen, Screen::Prompt { setting_id } if matches!(SETTINGS.iter().find(|s| s.id == setting_id).map(|s| &s.prompt), Some(Prompt::Text { .. })) || (setting_id == "background" && app.bg_custom_input)) => {
+                move_sel(&mut app, 1)
+            }
+            KeyCode::Up | KeyCode::Char('k') if !matches!(app.screen, Screen::Prompt { setting_id } if matches!(SETTINGS.iter().find(|s| s.id == setting_id).map(|s| &s.prompt), Some(Prompt::Text { .. })) || (setting_id == "background" && app.bg_custom_input)) => {
+                move_sel(&mut app, -1)
+            }
+            KeyCode::Home => {
+                app.list_idx = 0;
+                app.prompt_idx = 0;
+                if matches!(app.screen, Screen::Areas) {
+                    app.area_idx = 0;
+                }
+            }
+            KeyCode::End => {
+                let len = current_list_len(&app);
+                if len > 0 {
+                    app.list_idx = len - 1;
+                    app.prompt_idx = app.list_idx;
+                    if matches!(app.screen, Screen::Areas) {
+                        app.area_idx = app.list_idx;
+                    }
+                }
+            }
             KeyCode::Enter => {
                 if handle_enter(&mut app)? {
                     return Ok(());
@@ -220,7 +303,9 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                         }
                     }
                 }
-                Screen::FontInstallConfirm { .. } | Screen::ConfirmApply => {
+                Screen::FontInstallConfirm { .. }
+                | Screen::ConfirmApply
+                | Screen::ConfirmRestore { .. } => {
                     if c == 'y' || c == 'Y' {
                         app.confirm_yes = true;
                     }
@@ -240,7 +325,9 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                 }
                 if matches!(
                     app.screen,
-                    Screen::ConfirmApply | Screen::FontInstallConfirm { .. }
+                    Screen::ConfirmApply
+                        | Screen::ConfirmRestore { .. }
+                        | Screen::FontInstallConfirm { .. }
                 ) {
                     app.confirm_yes = !app.confirm_yes;
                 }
@@ -298,6 +385,7 @@ fn current_list_len(app: &App) -> usize {
         Screen::Remove => 7,
         Screen::Summary
         | Screen::ConfirmApply
+        | Screen::ConfirmRestore { .. }
         | Screen::FontInstallConfirm { .. }
         | Screen::Message { .. } => 0,
     }
@@ -536,23 +624,40 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
             if app.list_idx >= backups.len() {
                 app.screen = Screen::Other;
                 app.list_idx = 0;
-            } else if let Some(sp) = &app.settings_path {
-                match restore_settings_backup(sp, &backups[app.list_idx].path) {
-                    Ok(safety) => {
-                        app.screen = Screen::Message {
-                            title: "Restored".to_string(),
-                            body: format!("Backup restored. Safety backup: {}", safety),
-                            is_error: false,
-                        };
-                    }
-                    Err(e) => {
-                        app.screen = Screen::Message {
-                            title: "Error".to_string(),
-                            body: e,
-                            is_error: true,
-                        };
+            } else {
+                let b = &backups[app.list_idx];
+                app.confirm_yes = false;
+                app.screen = Screen::ConfirmRestore {
+                    backup_path: b.path.clone(),
+                    backup_label: b.created_at.to_string(),
+                };
+            }
+        }
+        Screen::ConfirmRestore {
+            backup_path,
+            backup_label: _,
+        } => {
+            if app.confirm_yes {
+                if let Some(sp) = &app.settings_path {
+                    match restore_settings_backup(sp, &backup_path) {
+                        Ok(safety) => {
+                            app.screen = Screen::Message {
+                                title: "Restored".to_string(),
+                                body: format!("Backup restored. Safety backup: {}", safety),
+                                is_error: false,
+                            };
+                        }
+                        Err(e) => {
+                            app.screen = Screen::Message {
+                                title: "Error".to_string(),
+                                body: e,
+                                is_error: true,
+                            };
+                        }
                     }
                 }
+            } else {
+                app.screen = Screen::RestoreBackup;
             }
         }
         Screen::Installer => {
@@ -624,13 +729,20 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
             if app.list_idx >= features.len() {
                 app.screen = Screen::Areas;
             } else {
-                let (id, label, block) = features[app.list_idx];
-                match remove_powershell_profile_block(block) {
-                    Ok(()) => {
+                let (id, label, blocks) = features[app.list_idx];
+                match remove_powershell_profile_blocks(blocks) {
+                    Ok(true) => {
                         app.answers.remove(id);
                         app.screen = Screen::Message {
                             title: "Remove".to_string(),
                             body: format!("Removed {}.", label),
+                            is_error: false,
+                        };
+                    }
+                    Ok(false) => {
+                        app.screen = Screen::Message {
+                            title: "Remove".to_string(),
+                            body: format!("{} was not found in the PowerShell profile.", label),
                             is_error: false,
                         };
                     }
@@ -666,23 +778,62 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
 
     let title = Paragraph::new(Line::from(vec![
         Span::styled(
-            " pimpt ",
+            "  pimpt  ",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(Color::Black)
+                .bg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::raw("— Windows Terminal setup assistant"),
+        Span::raw("  "),
+        Span::styled(
+            "Windows Terminal setup assistant",
+            Style::default().fg(Color::White),
+        ),
+        Span::raw("  "),
+        Span::styled(
+            format!("{} settings selected", app.answers.len()),
+            Style::default().fg(Color::DarkGray),
+        ),
     ]))
-    .block(Block::default().borders(Borders::ALL));
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan)),
+    );
     f.render_widget(title, chunks[0]);
 
     match &app.screen.clone() {
         Screen::Areas => {
-            let items: Vec<ListItem> = app.areas.iter().map(|(l, _)| ListItem::new(*l)).collect();
-            let (list, mut state) = list_state("Areas", items, app.area_idx);
+            let items: Vec<ListItem> = app
+                .areas
+                .iter()
+                .enumerate()
+                .map(|(i, (label, kind))| {
+                    let hint = match kind {
+                        SettingGroupOrSpecial::Group(_) => "Configure settings",
+                        SettingGroupOrSpecial::Installer => "Install programs via winget",
+                        SettingGroupOrSpecial::Other => "Backups and recovery",
+                        SettingGroupOrSpecial::Remove => "Remove PowerShell features",
+                        SettingGroupOrSpecial::Done => "Review and apply",
+                    };
+                    let style = if i == app.list_idx {
+                        Style::default()
+                            .fg(Color::Cyan)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(Color::White)
+                    };
+                    ListItem::new(Line::from(vec![
+                        Span::styled(format!("{:<16}", label), style),
+                        Span::styled(format!("  {}", hint), Style::default().fg(Color::DarkGray)),
+                    ]))
+                })
+                .collect();
+            let (list, mut state) = list_state("pimpt — choose an area", items, app.list_idx);
             f.render_stateful_widget(list, chunks[1], &mut state);
-            app.area_idx = state.selected().unwrap_or(0);
-            f.render_widget(help("↑/↓ select · Enter open · q quit"), chunks[2]);
+            app.list_idx = state.selected().unwrap_or(app.list_idx);
+            app.area_idx = app.list_idx;
+            f.render_widget(help("↑/↓ navigate · Enter open · q quit"), chunks[2]);
         }
         Screen::Settings { group } => {
             let mut items: Vec<ListItem> = Vec::new();
@@ -734,15 +885,67 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
             f.render_widget(help("Enter continue · Esc back"), chunks[2]);
         }
         Screen::ConfirmApply => {
-            let msg = if app.confirm_yes {
-                "Apply these settings? [Yes] /  No "
-            } else {
-                "Apply these settings?  Yes  / [No]"
-            };
-            let p =
-                Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Confirm"));
+            let lines = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Apply these settings to Windows Terminal?",
+                    Style::default()
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled(
+                        if app.confirm_yes {
+                            " [ Yes ] "
+                        } else {
+                            "   Yes   "
+                        },
+                        if app.confirm_yes {
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(Color::Green)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(Color::Gray)
+                        },
+                    ),
+                    Span::raw("   "),
+                    Span::styled(
+                        if !app.confirm_yes {
+                            " [ No ] "
+                        } else {
+                            "   No   "
+                        },
+                        if !app.confirm_yes {
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(Color::Red)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(Color::Gray)
+                        },
+                    ),
+                ]),
+                Line::from(""),
+                Line::from(Span::styled(
+                    "A backup is created before writing settings.json.",
+                    Style::default().fg(Color::DarkGray),
+                )),
+            ];
+            let p = Paragraph::new(lines)
+                .alignment(ratatui::layout::Alignment::Center)
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Yellow))
+                        .title(" Confirm "),
+                );
             f.render_widget(p, chunks[1]);
-            f.render_widget(help("←/→ toggle · Enter confirm · Esc cancel"), chunks[2]);
+            f.render_widget(
+                help("←/→ or y/n toggle · Enter confirm · Esc cancel"),
+                chunks[2],
+            );
         }
         Screen::Other => {
             let items = vec![
@@ -821,7 +1024,72 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
             let p = Paragraph::new(msg)
                 .block(Block::default().borders(Borders::ALL).title("Install font"));
             f.render_widget(p, chunks[1]);
-            f.render_widget(help("←/→ toggle · Enter confirm · Esc back"), chunks[2]);
+            f.render_widget(
+                help("?/? or y/n toggle ? Enter confirm ? Esc back"),
+                chunks[2],
+            );
+        }
+        Screen::ConfirmRestore { backup_label, .. } => {
+            let lines = vec![
+                Line::from(""),
+                Line::from(Span::styled(
+                    "Restore this settings backup?",
+                    Style::default()
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(
+                    backup_label.clone(),
+                    Style::default().fg(Color::DarkGray),
+                )),
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled(
+                        if app.confirm_yes {
+                            " [ Yes ] "
+                        } else {
+                            "   Yes   "
+                        },
+                        if app.confirm_yes {
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(Color::Green)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(Color::Gray)
+                        },
+                    ),
+                    Span::raw("   "),
+                    Span::styled(
+                        if !app.confirm_yes {
+                            " [ No ] "
+                        } else {
+                            "   No   "
+                        },
+                        if !app.confirm_yes {
+                            Style::default()
+                                .fg(Color::Black)
+                                .bg(Color::Red)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default().fg(Color::Gray)
+                        },
+                    ),
+                ]),
+            ];
+            let p = Paragraph::new(lines)
+                .alignment(ratatui::layout::Alignment::Center)
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Yellow))
+                        .title(" Confirm restore "),
+                );
+            f.render_widget(p, chunks[1]);
+            f.render_widget(
+                help("?/? or y/n toggle ? Enter confirm ? Esc cancel"),
+                chunks[2],
+            );
         }
         Screen::Message {
             title,
@@ -906,20 +1174,45 @@ fn list_state<'a>(
         state.select(Some(selected.min(items.len() - 1)));
     }
     let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title(title))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::DarkGray))
+                .title(Line::from(vec![
+                    Span::raw(" "),
+                    Span::styled(
+                        title,
+                        Style::default()
+                            .fg(Color::Cyan)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(" "),
+                ])),
+        )
         .highlight_style(
             Style::default()
-                .fg(Color::Cyan)
+                .fg(Color::Black)
+                .bg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )
-        .highlight_symbol("> ");
+        .highlight_symbol("  › ");
     (list, state)
 }
 
 fn help(text: &str) -> Paragraph<'_> {
-    Paragraph::new(text)
-        .style(Style::default().fg(Color::DarkGray))
-        .block(Block::default().borders(Borders::ALL))
+    Paragraph::new(Line::from(vec![
+        Span::styled(
+            " Keys ",
+            Style::default().fg(Color::Black).bg(Color::DarkGray),
+        ),
+        Span::raw(" "),
+        Span::styled(text, Style::default().fg(Color::Gray)),
+    ]))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::DarkGray)),
+    )
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
@@ -951,21 +1244,33 @@ fn installer_programs() -> [(&'static str, &'static str); 5] {
     ]
 }
 
-fn removable_features() -> [(&'static str, &'static str, &'static str); 6] {
+fn removable_features() -> [(&'static str, &'static str, &'static [&'static str]); 6] {
     [
-        ("terminalIcons", "PowerShell file icons", "terminal icons"),
+        (
+            "terminalIcons",
+            "PowerShell file icons",
+            &["terminal icons"],
+        ),
         (
             "historyPreview",
             "Command history preview",
-            "command history preview",
+            &["command history preview"],
         ),
-        ("lazyGit", "Lazy Git (lg)", "lazy git"),
-        ("crossDriveCd", "Smart cd (zoxide-style)", "cross-drive cd"),
-        ("treeListing", "Tree-style ls", "tree-style ls"),
+        ("lazyGit", "Lazy Git (lg)", &["lazy git"]),
+        (
+            "crossDriveCd",
+            "Smart cd (zoxide-style)",
+            &["cross-drive cd v3", "cross-drive cd v2", "cross-drive cd"],
+        ),
+        (
+            "treeListing",
+            "Tree-style ls",
+            &["tree-style ls v2", "tree-style ls"],
+        ),
         (
             "powershellAliases",
             "PowerShell aliases",
-            "powershell aliases",
+            &["powershell aliases"],
         ),
     ]
 }

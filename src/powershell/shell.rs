@@ -36,6 +36,13 @@ pub fn run_powershell(script: &str, operation: &str) -> Result<(), String> {
 
 /// Runs a PowerShell command and returns its stdout. Used to read the profile.
 pub fn run_powershell_captured(script: &str) -> Result<String, String> {
+    run_powershell_captured_with_operation(script, "powershell command")
+}
+
+pub fn run_powershell_captured_with_operation(
+    script: &str,
+    operation: &str,
+) -> Result<String, String> {
     if std::env::consts::OS != "windows" {
         return Ok(String::new());
     }
@@ -49,11 +56,11 @@ pub fn run_powershell_captured(script: &str) -> Result<String, String> {
             script,
         ])
         .output()
-        .map_err(|e| format!("failed to start powershell.exe: {}", e))?;
+        .map_err(|e| format!("{} failed: {}", operation, e))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("powershell command failed: {}", stderr.trim()));
+        return Err(format!("{} failed: {}", operation, stderr.trim()));
     }
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }

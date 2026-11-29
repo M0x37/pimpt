@@ -140,10 +140,13 @@ pub fn read_configured_answers(settings_path: Option<&str>) -> HashMap<String, S
             .and_then(|v| v.as_str());
         let default_sd = defaults.get("startingDirectory").and_then(|v| v.as_str());
         if let Some(sd) = profile_sd.or(default_sd) {
-            answers.insert(
-                "startingDirectory".to_string(),
-                SettingValue::Str(sd.to_string()),
-            );
+            let trimmed = sd.trim();
+            if !trimmed.is_empty() {
+                answers.insert(
+                    "startingDirectory".to_string(),
+                    SettingValue::Str(trimmed.to_string()),
+                );
+            }
         }
     }
 
@@ -282,17 +285,15 @@ pub fn apply_settings(
                         .map_err(|_| format!("Invalid transparency value: {}", s))?,
                     _ => return Err("Invalid transparency value".to_string()),
                 };
+                if !(0..=100).contains(&opacity) {
+                    return Err(format!(
+                        "Invalid transparency value '{}': expected integer between 0 and 100",
+                        value.to_string_lossy()
+                    ));
+                }
                 content = set_setting(&content, &jp_refs, &Value::Number(opacity.into()))?;
-                let use_acrylic_path = profile_defaults_path(profile_index, &["useAcrylic"]);
-                content = set_setting(
-                    &content,
-                    &to_json_path(&use_acrylic_path),
-                    &Value::Bool(
-                        opacity != 100 || !matches!(value, SettingValue::Str(s) if s == "off"),
-                    ),
-                )?;
-                // Actually: transparency != off means useAcrylic true
                 let use_acrylic = !matches!(value, SettingValue::Str(s) if s == "off");
+                let use_acrylic_path = profile_defaults_path(profile_index, &["useAcrylic"]);
                 content = set_setting(
                     &content,
                     &to_json_path(&use_acrylic_path),

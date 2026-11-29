@@ -8,7 +8,7 @@ pub use modules::{install_ps_readline_module, install_terminal_icons_module};
 pub use profile::{
     add_history_preview_to_profile, add_powershell_aliases_to_profile,
     add_powershell_profile_block, add_terminal_icons_to_profile, read_powershell_profile_features,
-    remove_powershell_profile_block, PowerShellProfileFeatures,
+    remove_powershell_profile_block, remove_powershell_profile_blocks, PowerShellProfileFeatures,
 };
 pub use tree_listing::add_tree_listing_to_profile;
 

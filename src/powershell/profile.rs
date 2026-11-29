@@ -3,7 +3,9 @@
 //! Ported from `src/powershell/profile.ts`. Blocks are wrapped in pimpt
 //! begin/end markers so they can be detected, added, and removed later.
 
-use crate::powershell::shell::{run_powershell, run_powershell_captured};
+use crate::powershell::shell::{
+    run_powershell, run_powershell_captured, run_powershell_captured_with_operation,
+};
 use base64::Engine;
 
 /// UTF-16LE encode a string, then base64-encode it (mirrors Node's
@@ -52,7 +54,7 @@ pub fn add_powershell_profile_block(
 }
 
 /// Removes a marked block from the current user's PowerShell profile.
-pub fn remove_powershell_profile_block(feature: &str) -> Result<(), String> {
+pub fn remove_powershell_profile_block(feature: &str) -> Result<bool, String> {
     let begin = begin_marker(feature);
     let end = end_marker(feature);
     let encoded_begin = base64_utf16le(&begin);
@@ -65,7 +67,18 @@ pub fn remove_powershell_profile_block(feature: &str) -> Result<(), String> {
         "Removing pimpt {} from the Windows PowerShell profile",
         feature
     );
-    run_powershell(&script, &operation)
+    let out = run_powershell_captured_with_operation(&script, &operation)?;
+    Ok(out.trim() == "removed")
+}
+
+pub fn remove_powershell_profile_blocks(features: &[&str]) -> Result<bool, String> {
+    let mut removed = false;
+    for feature in features {
+        if remove_powershell_profile_block(feature)? {
+            removed = true;
+        }
+    }
+    Ok(removed)
 }
 
 const ADD_BLOCK_TEMPLATE: &str = r#"$ErrorActionPreference = 'Stop'
@@ -115,6 +128,9 @@ if ($beginIdx -ge 0 -and $endIdx -ge 0) {
   $endIdx = $endIdx + $end.Length
   $newContent = ($content.Substring(0, $beginIdx) + $content.Substring($endIdx)).TrimStart([char]10, [char]13)
   Set-Content -LiteralPath $profilePath -Value $newContent -Encoding UTF8
+  Write-Output 'removed'
+} else {
+  Write-Output 'missing'
 }
 "#;
 

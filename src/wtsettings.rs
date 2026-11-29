@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use jsonc_parser::cst::{CstInputValue, CstLeafNode, CstNode, CstRootNode};
+use jsonc_parser::cst::{CstArray, CstInputValue, CstLeafNode, CstNode, CstObject, CstRootNode};
 use jsonc_parser::ParseOptions;
 
 /// A backup of `settings.json` created before a change is written.
@@ -124,9 +124,20 @@ pub fn list_settings_backups(settings_path: &str) -> Vec<SettingsBackup> {
 }
 
 pub fn restore_settings_backup(settings_path: &str, backup_path: &str) -> Result<String, String> {
+    let backups = list_settings_backups(settings_path);
+    if !backups.iter().any(|b| b.path == backup_path) {
+        return Err("Backup not found for this settings file.".to_string());
+    }
+
     let content = fs::read_to_string(backup_path).map_err(|e| e.to_string())?;
     // Validate that the backup is valid JSONC before touching the live file.
-    parse_jsonc(&content)?;
+    let parsed = jsonc_parser::parse_to_serde_value(&content, &Default::default())
+        .map_err(|_| INVALID_SETTINGS_MESSAGE.to_string())?
+        .ok_or_else(|| INVALID_SETTINGS_MESSAGE.to_string())?;
+    if !parsed.is_object() {
+        return Err(INVALID_SETTINGS_MESSAGE.to_string());
+    }
+
     let safety_backup_path = create_settings_backup(settings_path).map_err(|e| e.to_string())?;
     write_settings_file(settings_path, &content).map_err(|e| e.to_string())?;
     Ok(safety_backup_path)
@@ -136,71 +147,249 @@ pub fn restore_settings_backup(settings_path: &str, backup_path: &str) -> Result
 /// werden so weit wie möglich erhalten.
 ///
 /// `json_path` ist der Pfad im JSON, z. B. `["profiles", "defaults", "opacity"]`.
+/// Numerische Segmente adressieren Array-Indizes, z. B. `["profiles", "list", "0", "font", "face"]`.
 /// Wenn `value` ist `null`, wird die Eigenschaft entfernt.
 pub fn set_setting(content: &str, json_path: &[&str], value: &Value) -> Result<String, String> {
+    if json_path.is_empty() {
+        return Err("empty json path".to_string());
+    }
+
     let root = CstRootNode::parse(content, &ParseOptions::default())
         .map_err(|_| INVALID_SETTINGS_MESSAGE.to_string())?;
-
-    let last_index = json_path.len().saturating_sub(1);
-    let mut current = root
+    let root_object = root
         .object_value()
         .ok_or_else(|| INVALID_SETTINGS_MESSAGE.to_string())?;
-    for segment in &json_path[..last_index] {
-        current = current
-            .get(segment)
-            .and_then(|prop| prop.object_value())
-            .ok_or_else(|| format!("settings path segment not found: {}", segment))?;
+
+    let last_index = json_path.len() - 1;
+    let mut current = CstContainer::Object(root_object);
+
+    for (i, segment) in json_path[..last_index].iter().enumerate() {
+        let next_is_index = json_path
+            .get(i + 1)
+            .map(|s| s.parse::<usize>().is_ok())
+            .unwrap_or(false);
+        current = descend_or_create(current, segment, next_is_index)?;
     }
 
-    let last = json_path.last().ok_or("empty json path")?;
-    match value {
-        Value::Null => {
-            if let Some(prop) = current.get(last) {
-                prop.remove();
-            }
-        }
-        _ => {
-            let cst_value = to_cst_input(value);
-            if let Some(prop) = current.get(last) {
-                let updated_in_place = match prop.value() {
-                    Some(CstNode::Leaf(CstLeafNode::StringLit(string_lit)))
-                        if matches!(value, Value::String(_)) =>
-                    {
-                        string_lit.set_raw_value(
-                            serde_json::to_string(value).expect("string serialization"),
-                        );
-                        true
-                    }
-                    Some(CstNode::Leaf(CstLeafNode::NumberLit(number_lit)))
-                        if matches!(value, Value::Number(_)) =>
-                    {
-                        number_lit.set_raw_value(value.as_number().unwrap().to_string());
-                        true
-                    }
-                    Some(CstNode::Leaf(CstLeafNode::BooleanLit(boolean_lit)))
-                        if matches!(value, Value::Bool(_)) =>
-                    {
-                        boolean_lit.set_value(value.as_bool().unwrap());
-                        true
-                    }
-                    _ => false,
-                };
-                if !updated_in_place {
-                    prop.set_value(cst_value);
-                }
-            } else {
-                current.append(last, cst_value);
-            }
-        }
-    }
+    let last = json_path[last_index];
+    set_or_remove_at(current, last, value)?;
 
     Ok(root.to_string())
 }
 
-fn parse_jsonc(content: &str) -> Result<(), String> {
-    CstRootNode::parse(content, &ParseOptions::default())
-        .map(|_| ())
-        .map_err(|_| INVALID_SETTINGS_MESSAGE.to_string())
+#[derive(Clone)]
+enum CstContainer {
+    Object(CstObject),
+    Array(CstArray),
+}
+
+fn descend_or_create(
+    current: CstContainer,
+    segment: &str,
+    next_is_index: bool,
+) -> Result<CstContainer, String> {
+    match current {
+        CstContainer::Object(obj) => {
+            if segment.parse::<usize>().is_ok() {
+                return Err(format!(
+                    "expected object segment, got array index: {}",
+                    segment
+                ));
+            }
+
+            if let Some(prop) = obj.get(segment) {
+                match prop.value() {
+                    Some(CstNode::Container(jsonc_parser::cst::CstContainerNode::Object(
+                        child,
+                    ))) => Ok(CstContainer::Object(child)),
+                    Some(CstNode::Container(jsonc_parser::cst::CstContainerNode::Array(child))) => {
+                        Ok(CstContainer::Array(child))
+                    }
+                    Some(_) | None => {
+                        let input = if next_is_index {
+                            CstInputValue::Array(Vec::new())
+                        } else {
+                            CstInputValue::Object(Vec::new())
+                        };
+                        prop.set_value(input);
+                        prop_to_container(&prop, next_is_index)
+                    }
+                }
+            } else {
+                let input = if next_is_index {
+                    CstInputValue::Array(Vec::new())
+                } else {
+                    CstInputValue::Object(Vec::new())
+                };
+                obj.append(segment, input);
+                let prop = obj.get(segment).ok_or_else(|| {
+                    format!("failed to create settings path segment: {}", segment)
+                })?;
+                prop_to_container(&prop, next_is_index)
+            }
+        }
+        CstContainer::Array(arr) => {
+            let index = segment
+                .parse::<usize>()
+                .map_err(|_| format!("expected array index segment: {}", segment))?;
+            let elements = arr.elements();
+            let Some(node) = elements.get(index).cloned() else {
+                return Err(format!("settings path segment not found: {}", segment));
+            };
+            match node {
+                CstNode::Container(jsonc_parser::cst::CstContainerNode::Object(child)) => {
+                    Ok(CstContainer::Object(child))
+                }
+                CstNode::Container(jsonc_parser::cst::CstContainerNode::Array(child)) => {
+                    Ok(CstContainer::Array(child))
+                }
+                _ => {
+                    let input = if next_is_index {
+                        CstInputValue::Array(Vec::new())
+                    } else {
+                        CstInputValue::Object(Vec::new())
+                    };
+                    node.remove();
+                    arr.insert(index, input);
+                    let elements = arr.elements();
+                    let node = elements.get(index).cloned().ok_or_else(|| {
+                        format!("failed to create settings path segment: {}", segment)
+                    })?;
+                    node_to_container(node, next_is_index)
+                }
+            }
+        }
+    }
+}
+
+fn set_or_remove_at(current: CstContainer, last: &str, value: &Value) -> Result<(), String> {
+    match current {
+        CstContainer::Object(obj) => {
+            if last.parse::<usize>().is_ok() {
+                return Err(format!(
+                    "expected object segment, got array index: {}",
+                    last
+                ));
+            }
+            match value {
+                Value::Null => {
+                    if let Some(prop) = obj.get(last) {
+                        prop.remove();
+                    }
+                }
+                _ => {
+                    let cst_value = to_cst_input(value);
+                    if let Some(prop) = obj.get(last) {
+                        set_prop_value_in_place(&prop, value, cst_value);
+                    } else {
+                        obj.append(last, cst_value);
+                    }
+                }
+            }
+        }
+        CstContainer::Array(arr) => {
+            let index = last
+                .parse::<usize>()
+                .map_err(|_| format!("expected array index segment: {}", last))?;
+            let elements = arr.elements();
+            let Some(node) = elements.get(index).cloned() else {
+                return Err(format!("settings path segment not found: {}", last));
+            };
+            match value {
+                Value::Null => {
+                    node.remove();
+                }
+                _ => {
+                    if !set_node_value_in_place(&node, value) {
+                        let cst_value = to_cst_input(value);
+                        node.remove();
+                        arr.insert(index, cst_value);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn prop_to_container(
+    prop: &jsonc_parser::cst::CstObjectProp,
+    expect_array: bool,
+) -> Result<CstContainer, String> {
+    if expect_array {
+        prop.array_value()
+            .map(CstContainer::Array)
+            .ok_or_else(|| "expected array container".to_string())
+    } else {
+        prop.object_value()
+            .map(CstContainer::Object)
+            .ok_or_else(|| "expected object container".to_string())
+    }
+}
+
+fn node_to_container(node: CstNode, expect_array: bool) -> Result<CstContainer, String> {
+    match node {
+        CstNode::Container(jsonc_parser::cst::CstContainerNode::Object(o)) if !expect_array => {
+            Ok(CstContainer::Object(o))
+        }
+        CstNode::Container(jsonc_parser::cst::CstContainerNode::Array(a)) if expect_array => {
+            Ok(CstContainer::Array(a))
+        }
+        _ => Err(if expect_array {
+            "expected array container".to_string()
+        } else {
+            "expected object container".to_string()
+        }),
+    }
+}
+
+fn set_prop_value_in_place(
+    prop: &jsonc_parser::cst::CstObjectProp,
+    value: &Value,
+    cst_value: CstInputValue,
+) {
+    let updated_in_place = match prop.value() {
+        Some(CstNode::Leaf(CstLeafNode::StringLit(string_lit)))
+            if matches!(value, Value::String(_)) =>
+        {
+            string_lit.set_raw_value(serde_json::to_string(value).expect("string serialization"));
+            true
+        }
+        Some(CstNode::Leaf(CstLeafNode::NumberLit(number_lit)))
+            if matches!(value, Value::Number(_)) =>
+        {
+            number_lit.set_raw_value(value.as_number().unwrap().to_string());
+            true
+        }
+        Some(CstNode::Leaf(CstLeafNode::BooleanLit(boolean_lit)))
+            if matches!(value, Value::Bool(_)) =>
+        {
+            boolean_lit.set_value(value.as_bool().unwrap());
+            true
+        }
+        _ => false,
+    };
+    if !updated_in_place {
+        prop.set_value(cst_value);
+    }
+}
+
+fn set_node_value_in_place(node: &CstNode, value: &Value) -> bool {
+    match node {
+        CstNode::Leaf(CstLeafNode::StringLit(string_lit)) if matches!(value, Value::String(_)) => {
+            string_lit.set_raw_value(serde_json::to_string(value).expect("string serialization"));
+            true
+        }
+        CstNode::Leaf(CstLeafNode::NumberLit(number_lit)) if matches!(value, Value::Number(_)) => {
+            number_lit.set_raw_value(value.as_number().unwrap().to_string());
+            true
+        }
+        CstNode::Leaf(CstLeafNode::BooleanLit(boolean_lit)) if matches!(value, Value::Bool(_)) => {
+            boolean_lit.set_value(value.as_bool().unwrap());
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Konvertiert einen `serde_json::Value` in einen CST-Eingabewert.
@@ -267,6 +456,41 @@ mod tests {
         assert!(result.is_ok());
         let out = result.unwrap();
         assert!(!out.contains("background"));
+    }
+
+    #[test]
+    fn test_set_setting_array_index_and_create_missing_font_object() {
+        let content = r##"{
+    // keep
+    "profiles": {
+        "list": [
+            { "guid": "{a}", "name": "PowerShell" }
+        ]
+    }
+}"##;
+        let out = set_setting(
+            content,
+            &["profiles", "list", "0", "font", "face"],
+            &Value::String("Cascadia Code".to_string()),
+        )
+        .unwrap();
+        assert!(out.contains("// keep"));
+        assert!(out.contains("\"face\""));
+        assert!(out.contains("Cascadia Code"));
+    }
+
+    #[test]
+    fn test_set_setting_creates_missing_intermediate_defaults() {
+        let content = r##"{ "profiles": { "defaults": {} } }"##;
+        let out = set_setting(
+            content,
+            &["profiles", "defaults", "font", "face"],
+            &Value::String("Consolas".to_string()),
+        )
+        .unwrap();
+        assert!(out.contains("\"font\""));
+        assert!(out.contains("\"face\""));
+        assert!(out.contains("Consolas"));
     }
 }
 
