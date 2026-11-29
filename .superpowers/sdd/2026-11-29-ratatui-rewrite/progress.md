@@ -7,3 +7,4 @@ Task 1: complete (commits prior..1cece36, tests: cargo build && cargo run --quie
 Task 2: complete (commits 1cece36..a0795f9, tests: cargo test --test settings_test → 6 passed)
 Task 3: complete (commits a0795f9..e04be56, tests: cargo test --lib wtsettings → 3 passed)
 Task 4: complete (commits e04be56..feb57d2, tests: cargo build → PASS)
+Task 5: complete (commits feb57d2..6e63b2b, tests: cargo test --test fonts_test test_can_install_font_known_and_unknown → 1 passed)

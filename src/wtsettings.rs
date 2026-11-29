@@ -281,3 +281,11 @@ mod tests {
         assert!(!out.contains("background"));
     }
 }
+
+/// Returns the index of the default profile in profiles.list, if resolvable.
+pub fn get_default_profile_index(content: &str) -> Option<usize> {
+    let parsed: serde_json::Value = jsonc_parser::parse_to_serde_value(content, &Default::default()).ok()??;
+    let guid = parsed.get("defaultProfile")?.as_str()?;
+    let list = parsed.get("profiles")?.get("list")?.as_array()?;
+    list.iter().position(|p| p.get("guid").and_then(|g| g.as_str()) == Some(guid))
+}

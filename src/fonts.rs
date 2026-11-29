@@ -266,7 +266,7 @@ pub fn install_font(font_family: &str) -> Result<(), String> {
     )
 }
 
-pub async fn install_nerd_font() -> Result<(), String> {
+pub fn install_nerd_font() -> Result<(), String> {
     if !assert_windows() {
         return Ok(());
     }
