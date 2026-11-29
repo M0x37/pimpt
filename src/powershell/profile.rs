@@ -223,8 +223,8 @@ if (Test-Path -LiteralPath $profilePath) {
 
 fn utf16le_to_string(bytes: &[u8]) -> Option<String> {
     let mut chars = Vec::with_capacity(bytes.len() / 2);
-    for chunk in bytes.chunks_exact(2) {
-        chars.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+    for &[a, b] in bytes.as_chunks::<2>().0 {
+        chars.push(u16::from_le_bytes([a, b]));
     }
     String::from_utf16(&chars).ok()
 }

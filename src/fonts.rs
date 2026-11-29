@@ -255,8 +255,8 @@ pub fn install_font(font_family: &str) -> Result<(), String> {
     let local_app_data = env::var("LOCALAPPDATA")
         .map_err(|_| "LOCALAPPDATA is not set; the font cannot be installed.".to_string())?;
 
-    let font_data = download(&asset.font_url, &format!("{} font", font_family))?;
-    let license_data = download(&asset.license_url, &format!("{} license", font_family))?;
+    let font_data = download(asset.font_url, &format!("{} font", font_family))?;
+    let license_data = download(asset.license_url, &format!("{} license", font_family))?;
 
     save_and_register_font(
         &local_app_data,
@@ -279,7 +279,7 @@ pub fn install_nerd_font() -> Result<(), String> {
     let local_app_data = env::var("LOCALAPPDATA")
         .map_err(|_| "LOCALAPPDATA is not set; the font cannot be installed.".to_string())?;
 
-    let archive_data = download(&NERD_FONT_ARCHIVE.url, "Hack Nerd Font archive")?;
+    let archive_data = download(NERD_FONT_ARCHIVE.url, "Hack Nerd Font archive")?;
     let mut hasher = Sha256::new();
     hasher.update(&archive_data);
     let actual_hash = format!("{:x}", hasher.finalize());

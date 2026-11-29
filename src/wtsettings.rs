@@ -119,7 +119,7 @@ pub fn list_settings_backups(settings_path: &str) -> Vec<SettingsBackup> {
             }
         }
     }
-    backups.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+    backups.sort_by_key(|left| std::cmp::Reverse(left.created_at));
     backups
 }
 

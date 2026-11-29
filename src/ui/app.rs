@@ -289,7 +289,8 @@ fn current_list_len(app: &App) -> usize {
             let n = app
                 .settings_path
                 .as_deref()
-                .map(|p| list_settings_backups(p).len())
+                .map(list_settings_backups)
+                .map(|v| v.len())
                 .unwrap_or(0);
             n + 1
         }
@@ -530,7 +531,7 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
             let backups = app
                 .settings_path
                 .as_deref()
-                .map(|p| list_settings_backups(p))
+                .map(list_settings_backups)
                 .unwrap_or_default();
             if app.list_idx >= backups.len() {
                 app.screen = Screen::Other;
@@ -757,7 +758,7 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
             let backups = app
                 .settings_path
                 .as_deref()
-                .map(|p| list_settings_backups(p))
+                .map(list_settings_backups)
                 .unwrap_or_default();
             let mut items: Vec<ListItem> = backups
                 .iter()

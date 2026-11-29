@@ -159,7 +159,7 @@ pub fn read_configured_answers(settings_path: Option<&str>) -> HashMap<String, S
     if !ps_profiles.is_empty()
         && ps_profiles
             .iter()
-            .all(|(_, cmd)| cmd.to_lowercase().contains("-nologo"))
+            .all(|(_, cmd)| cmd.to_ascii_lowercase().contains("-nologo"))
     {
         answers.insert("hidePowerShellBanner".to_string(), SettingValue::Bool(true));
     }
@@ -260,14 +260,16 @@ pub fn apply_settings(
         }
 
         let mut jp: Vec<String> = json_path.iter().map(|s| (*s).to_string()).collect();
-        if profile_index.is_some() && jp.len() >= 3 && jp[0] == "profiles" && jp[1] == "defaults" {
-            let mut new_jp = vec![
-                "profiles".to_string(),
-                "list".to_string(),
-                profile_index.unwrap().to_string(),
-            ];
-            new_jp.extend(jp[2..].iter().cloned());
-            jp = new_jp;
+        if let Some(profile_index) = profile_index {
+            if jp.len() >= 3 && jp[0] == "profiles" && jp[1] == "defaults" {
+                let mut new_jp = vec![
+                    "profiles".to_string(),
+                    "list".to_string(),
+                    profile_index.to_string(),
+                ];
+                new_jp.extend(jp[2..].iter().cloned());
+                jp = new_jp;
+            }
         }
         let jp_refs = to_json_path(&jp);
 
@@ -370,7 +372,7 @@ pub fn apply_settings(
             } else {
                 cmdline
             };
-            if cmd.to_lowercase().contains("-nologo") {
+            if cmd.to_ascii_lowercase().contains("-nologo") {
                 continue;
             }
             let path = vec![
