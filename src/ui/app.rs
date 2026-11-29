@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::{self, Stdout};
+use std::process::Command;
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
@@ -12,8 +13,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Terminal;
 
+use crate::fonts::{can_install_font, install_font, is_font_installed};
 use crate::installer::{apply_answers, read_configured_answers, ApplyOptions};
-use crate::settings::{Prompt, SettingValue, SETTINGS, SettingGroup, BACKGROUND_CUSTOM, normalize_hex};
+use crate::powershell::remove_powershell_profile_block;
+use crate::settings::{normalize_hex, Prompt, SettingGroup, SettingValue, BACKGROUND_CUSTOM, SETTINGS};
 use crate::summary::build_summary_sections;
 use crate::wtsettings::{find_settings_path, list_settings_backups, restore_settings_backup};
 
@@ -24,6 +27,7 @@ enum Screen {
     Areas,
     Settings { group: SettingGroup },
     Prompt { setting_id: &'static str },
+    FontInstallConfirm { font_family: String, setting_id: &'static str },
     Summary,
     ConfirmApply,
     Other,
@@ -45,6 +49,7 @@ struct App {
     confirm_yes: bool,
     message_next: Option<Box<Screen>>,
     status: String,
+    bg_custom_input: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -83,6 +88,7 @@ impl App {
             confirm_yes: true,
             message_next: None,
             status: String::new(),
+            bg_custom_input: false,
         }
     }
 
@@ -159,17 +165,26 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                 }
             }
             KeyCode::Char(c) => {
-                if let Screen::Prompt { setting_id } = app.screen {
-                    if let Some(setting) = SETTINGS.iter().find(|s| s.id == setting_id) {
-                        match setting.prompt {
-                            Prompt::Text { .. } => app.input.push(c),
-                            Prompt::Confirm { .. } => {
-                                if c == 'y' || c == 'Y' { app.confirm_yes = true; }
-                                if c == 'n' || c == 'N' { app.confirm_yes = false; }
+                match &app.screen {
+                    Screen::Prompt { setting_id } => {
+                        if let Some(setting) = SETTINGS.iter().find(|s| s.id == *setting_id) {
+                            let is_text = matches!(setting.prompt, Prompt::Text { .. })
+                                || (setting.id == "background" && app.bg_custom_input);
+                            match setting.prompt {
+                                Prompt::Confirm { .. } => {
+                                    if c == 'y' || c == 'Y' { app.confirm_yes = true; }
+                                    if c == 'n' || c == 'N' { app.confirm_yes = false; }
+                                }
+                                _ if is_text => app.input.push(c),
+                                _ => {}
                             }
-                            Prompt::Select { .. } => {}
                         }
                     }
+                    Screen::FontInstallConfirm { .. } | Screen::ConfirmApply => {
+                        if c == 'y' || c == 'Y' { app.confirm_yes = true; }
+                        if c == 'n' || c == 'N' { app.confirm_yes = false; }
+                    }
+                    _ => {}
                 }
             }
             KeyCode::Left | KeyCode::Right => {
@@ -180,7 +195,7 @@ fn run_app(terminal: &mut Tui) -> Result<(), String> {
                         }
                     }
                 }
-                if matches!(app.screen, Screen::ConfirmApply) {
+                if matches!(app.screen, Screen::ConfirmApply | Screen::FontInstallConfirm { .. }) {
                     app.confirm_yes = !app.confirm_yes;
                 }
             }
@@ -207,8 +222,11 @@ fn move_sel(app: &mut App, delta: i32) {
 fn current_list_len(app: &App) -> usize {
     match &app.screen {
         Screen::Areas => app.areas.len(),
-        Screen::Settings { group } => app.settings_for_group(*group).len() + 1, // + Back
+        Screen::Settings { group } => app.settings_for_group(*group).len() * 2 + 1, // select+reset per setting + Back
         Screen::Prompt { setting_id } => {
+            if app.bg_custom_input && *setting_id == "background" {
+                return 0;
+            }
             if let Some(setting) = SETTINGS.iter().find(|s| s.id == *setting_id) {
                 match setting.prompt {
                     Prompt::Select { options, .. } => options.len(),
@@ -221,9 +239,9 @@ fn current_list_len(app: &App) -> usize {
             let n = app.settings_path.as_deref().map(|p| list_settings_backups(p).len()).unwrap_or(0);
             n + 1
         }
-        Screen::Installer => 6, // 5 programs + back
-        Screen::Remove => 7, // 6 features + back
-        Screen::Summary | Screen::ConfirmApply | Screen::Message { .. } => 0,
+        Screen::Installer => 6,
+        Screen::Remove => 7,
+        Screen::Summary | Screen::ConfirmApply | Screen::FontInstallConfirm { .. } | Screen::Message { .. } => 0,
     }
 }
 
@@ -245,78 +263,123 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
         }
         Screen::Settings { group } => {
             let settings = app.settings_for_group(group);
-            if app.list_idx >= settings.len() {
+            let entries_len = settings.len() * 2;
+            if app.list_idx >= entries_len {
                 app.screen = Screen::Areas;
             } else {
-                let setting = settings[app.list_idx];
-                app.screen = Screen::Prompt { setting_id: setting.id };
-                app.list_idx = 0;
-                app.prompt_idx = 0;
-                app.input = app.answers.get(setting.id).map(|v| v.to_string_lossy()).unwrap_or_default();
-                app.confirm_yes = match &setting.prompt {
-                    Prompt::Confirm { initial_value, .. } => app.answers.get(setting.id).and_then(|v| v.as_bool()).unwrap_or(*initial_value),
-                    _ => true,
-                };
+                let setting_idx = app.list_idx / 2;
+                let is_reset = app.list_idx % 2 == 1;
+                let setting = settings[setting_idx];
+                if is_reset {
+                    app.answers.remove(setting.id);
+                    app.status = format!("Reset {}", setting.label);
+                } else {
+                    app.screen = Screen::Prompt { setting_id: setting.id };
+                    app.list_idx = 0;
+                    app.prompt_idx = 0;
+                    app.bg_custom_input = false;
+                    app.input = app.answers.get(setting.id).map(|v| v.to_string_lossy()).unwrap_or_default();
+                    app.confirm_yes = match &setting.prompt {
+                        Prompt::Confirm { initial_value, .. } => app.answers.get(setting.id).and_then(|v| v.as_bool()).unwrap_or(*initial_value),
+                        _ => true,
+                    };
+                    if let Prompt::Select { options, .. } = setting.prompt {
+                        if let Some(cur) = app.answers.get(setting.id).and_then(|v| v.as_str()) {
+                            if let Some(i) = options.iter().position(|o| o.value == cur) {
+                                app.prompt_idx = i;
+                                app.list_idx = i;
+                            }
+                        }
+                    }
+                }
             }
         }
         Screen::Prompt { setting_id } => {
             let setting = SETTINGS.iter().find(|s| s.id == setting_id).unwrap();
             match &setting.prompt {
                 Prompt::Select { options, .. } => {
-                    let choice = options[app.prompt_idx.min(options.len()-1)].value;
-                    if setting_id == "background" && choice == BACKGROUND_CUSTOM {
-                        app.input.clear();
-                        // reuse prompt as text by storing sentinel; simpler: set as custom text prompt state
-                        app.answers.insert(setting_id.to_string(), SettingValue::Str(BACKGROUND_CUSTOM.to_string()));
-                        app.status = "Type hex color like #1E1E2E and press Enter".to_string();
-                        // convert to text-like input mode
-                        app.screen = Screen::Prompt { setting_id }; // keep, but handle below via sentinel
-                        // We'll handle sentinel in char/enter: if background==custom and input mode
-                        app.input = "#".to_string();
-                        // mark special
-                        app.answers.insert("__bg_custom_input".to_string(), SettingValue::Bool(true));
-                        return Ok(false);
-                    }
-                    if app.answers.get("__bg_custom_input") == Some(&SettingValue::Bool(true)) && setting_id == "background" {
+                    if app.bg_custom_input && setting_id == "background" {
                         let hex = normalize_hex(&app.input);
                         if !regex_like_hex(&hex) {
                             app.status = "Use a 6-digit hex color, e.g. #1E1E2E".to_string();
                             return Ok(false);
                         }
-                        app.answers.remove("__bg_custom_input");
+                        app.bg_custom_input = false;
                         app.answers.insert(setting_id.to_string(), SettingValue::Str(hex));
                         app.status.clear();
                         app.screen = Screen::Settings { group: setting.group };
                         app.list_idx = 0;
                         return Ok(false);
                     }
-                    app.answers.insert(setting_id.to_string(), SettingValue::Str(choice.to_string()));
+                    let choice = options[app.prompt_idx.min(options.len() - 1)].value.to_string();
+                    if setting_id == "background" && choice == BACKGROUND_CUSTOM {
+                        app.bg_custom_input = true;
+                        app.input = "#".to_string();
+                        app.status = "Type hex color like #1E1E2E and press Enter".to_string();
+                        return Ok(false);
+                    }
+                    if setting_id == "fontFace" && choice != "keep" && !is_font_installed(&choice) {
+                        if !can_install_font(&choice) {
+                            app.status = format!("{} is not installed and cannot be installed automatically. Choose another font.", choice);
+                            return Ok(false);
+                        }
+                        app.screen = Screen::FontInstallConfirm { font_family: choice, setting_id };
+                        app.confirm_yes = true;
+                        return Ok(false);
+                    }
+                    app.answers.insert(setting_id.to_string(), SettingValue::Str(choice));
+                    if setting_id == "terminalIcons" {
+                        // handled in confirm prompt path normally; select not used
+                    }
                     app.screen = Screen::Settings { group: setting.group };
                     app.list_idx = 0;
                 }
-                Prompt::Text { .. } => {
-                    if setting_id == "background" && app.answers.get("__bg_custom_input") == Some(&SettingValue::Bool(true)) {
-                        let hex = normalize_hex(&app.input);
-                        if !regex_like_hex(&hex) {
-                            app.status = "Use a 6-digit hex color, e.g. #1E1E2E".to_string();
+                Prompt::Text { validate, .. } => {
+                    let value = app.input.clone();
+                    if let Some(vf) = validate {
+                        if let Some(err) = vf(&value) {
+                            app.status = err;
                             return Ok(false);
                         }
-                        app.answers.remove("__bg_custom_input");
-                        app.answers.insert(setting_id.to_string(), SettingValue::Str(hex));
-                        app.status.clear();
-                        app.screen = Screen::Settings { group: setting.group };
-                        app.list_idx = 0;
-                        return Ok(false);
                     }
-                    app.answers.insert(setting_id.to_string(), SettingValue::Str(app.input.clone()));
+                    let stored = if setting_id == "startingDirectory" {
+                        let trimmed = value.trim().to_string();
+                        trimmed
+                    } else {
+                        value
+                    };
+                    app.answers.insert(setting_id.to_string(), SettingValue::Str(stored));
+                    app.status.clear();
                     app.screen = Screen::Settings { group: setting.group };
                     app.list_idx = 0;
                 }
                 Prompt::Confirm { .. } => {
                     app.answers.insert(setting_id.to_string(), SettingValue::Bool(app.confirm_yes));
+                    if setting_id == "terminalIcons" && app.confirm_yes {
+                        app.answers.insert("fontFace".to_string(), SettingValue::Str(crate::fonts::NERD_FONT_FAMILY.to_string()));
+                    }
                     app.screen = Screen::Settings { group: setting.group };
                     app.list_idx = 0;
                 }
+            }
+        }
+        Screen::FontInstallConfirm { font_family, setting_id } => {
+            let setting = SETTINGS.iter().find(|s| s.id == setting_id).unwrap();
+            if app.confirm_yes {
+                match install_font(&font_family) {
+                    Ok(()) => {
+                        app.answers.insert(setting_id.to_string(), SettingValue::Str(font_family.clone()));
+                        app.status = format!("{} installed. Restart Windows Terminal to use it.", font_family);
+                        app.screen = Screen::Settings { group: setting.group };
+                        app.list_idx = 0;
+                    }
+                    Err(e) => {
+                        app.status = format!("Could not install {}: {}", font_family, e);
+                        app.screen = Screen::Prompt { setting_id };
+                    }
+                }
+            } else {
+                app.screen = Screen::Prompt { setting_id };
             }
         }
         Screen::Summary => { app.screen = Screen::ConfirmApply; app.confirm_yes = true; }
@@ -325,7 +388,7 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
                 let options = ApplyOptions { dry_run: false, profile_index: None };
                 match apply_answers(&app.answers, app.settings_path.as_deref(), &options) {
                     Ok(()) => {
-                        app.message_next = None;
+                        maybe_open_new_tab(&app.answers);
                         app.screen = Screen::Message {
                             title: "Success".to_string(),
                             body: "Configuration applied successfully.".to_string(),
@@ -357,10 +420,56 @@ fn handle_enter(app: &mut App) -> Result<bool, String> {
             }
         }
         Screen::Installer => {
-            app.screen = Screen::Message { title: "Installer".to_string(), body: "Winget installer is available via non-interactive flow in this build; full TUI installer wiring is pending.".to_string(), is_error: false };
+            let programs = installer_programs();
+            if app.list_idx >= programs.len() {
+                app.screen = Screen::Areas;
+            } else {
+                let (label, winget_id) = programs[app.list_idx];
+                if !is_winget_available() {
+                    app.screen = Screen::Message {
+                        title: "Installer".to_string(),
+                        body: "winget is not available on this system. Install App Installer to use this feature.".to_string(),
+                        is_error: true,
+                    };
+                } else {
+                    let result = Command::new("winget.exe")
+                        .args(["install", "--accept-package-agreements", "--accept-source-agreements", "--silent", winget_id])
+                        .output();
+                    match result {
+                        Ok(out) if out.status.success() => {
+                            app.screen = Screen::Message { title: "Installer".to_string(), body: format!("{} installed successfully.", label), is_error: false };
+                        }
+                        Ok(out) => {
+                            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+                            if text.to_lowercase().contains("already installed") || text.to_lowercase().contains("no newer package") || text.to_lowercase().contains("no available upgrade") {
+                                app.screen = Screen::Message { title: "Installer".to_string(), body: format!("{} is already installed.", label), is_error: false };
+                            } else {
+                                app.screen = Screen::Message { title: "Installer".to_string(), body: format!("Failed to install {}: {}", label, text.trim()), is_error: true };
+                            }
+                        }
+                        Err(e) => {
+                            app.screen = Screen::Message { title: "Installer".to_string(), body: format!("Failed to install {}: {}", label, e), is_error: true };
+                        }
+                    }
+                }
+            }
         }
         Screen::Remove => {
-            app.screen = Screen::Message { title: "Remove".to_string(), body: "Feature removal is available via PowerShell profile block removal; full TUI remove wiring is pending.".to_string(), is_error: false };
+            let features = removable_features();
+            if app.list_idx >= features.len() {
+                app.screen = Screen::Areas;
+            } else {
+                let (id, label, block) = features[app.list_idx];
+                match remove_powershell_profile_block(block) {
+                    Ok(()) => {
+                        app.answers.remove(id);
+                        app.screen = Screen::Message { title: "Remove".to_string(), body: format!("Removed {}.", label), is_error: false };
+                    }
+                    Err(e) => {
+                        app.screen = Screen::Message { title: "Remove".to_string(), body: format!("Could not remove {}: {}", label, e), is_error: true };
+                    }
+                }
+            }
         }
         Screen::Message { .. } => {}
     }
@@ -393,15 +502,17 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
             f.render_widget(help("↑/↓ select · Enter open · q quit"), chunks[2]);
         }
         Screen::Settings { group } => {
-            let mut items: Vec<ListItem> = app.settings_for_group(*group).iter().map(|s| {
+            let mut items: Vec<ListItem> = Vec::new();
+            for s in app.settings_for_group(*group) {
                 let mark = if app.answers.contains_key(s.id) { "● " } else { "  " };
-                ListItem::new(format!("{}{}", mark, s.label))
-            }).collect();
+                items.push(ListItem::new(format!("{}{}", mark, s.label)));
+                items.push(ListItem::new(format!("  Reset {}", s.label)));
+            }
             items.push(ListItem::new("Back"));
             let (list, mut state) = list_state(group.as_str(), items, app.list_idx);
             f.render_stateful_widget(list, chunks[1], &mut state);
             app.list_idx = state.selected().unwrap_or(0);
-            f.render_widget(help("↑/↓ select · Enter edit · Esc back"), chunks[2]);
+            f.render_widget(help("↑/↓ select · Enter edit/reset · Esc back"), chunks[2]);
         }
         Screen::Prompt { setting_id } => {
             let setting = SETTINGS.iter().find(|s| s.id == *setting_id).unwrap();
@@ -455,6 +566,16 @@ fn draw(f: &mut ratatui::Frame, app: &mut App) {
             f.render_stateful_widget(list, chunks[1], &mut state);
             app.list_idx = state.selected().unwrap_or(0);
             f.render_widget(help("Enter select · Esc back"), chunks[2]);
+        }
+        Screen::FontInstallConfirm { font_family, .. } => {
+            let msg = if app.confirm_yes {
+                format!("{} is not installed. Install it now? [Yes] /  No ", font_family)
+            } else {
+                format!("{} is not installed. Install it now?  Yes  / [No]", font_family)
+            };
+            let p = Paragraph::new(msg).block(Block::default().borders(Borders::ALL).title("Install font"));
+            f.render_widget(p, chunks[1]);
+            f.render_widget(help("←/→ toggle · Enter confirm · Esc back"), chunks[2]);
         }
         Screen::Message { title, body, is_error } => {
             let color = if *is_error { Color::Red } else { Color::Green };
@@ -514,4 +635,66 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .constraints([Constraint::Percentage((100 - percent_y) / 2), Constraint::Percentage(percent_y), Constraint::Percentage((100 - percent_y) / 2)]).split(r);
     Layout::default().direction(Direction::Horizontal)
         .constraints([Constraint::Percentage((100 - percent_x) / 2), Constraint::Percentage(percent_x), Constraint::Percentage((100 - percent_x) / 2)]).split(popup_layout[1])[1]
+}
+
+fn installer_programs() -> [(&'static str, &'static str); 5] {
+    [
+        ("Git", "Git.Git"),
+        ("Python", "Python.Python.3"),
+        ("Node.js", "OpenJS.NodeJS"),
+        ("Visual Studio Code", "Microsoft.VisualStudioCode"),
+        ("Docker Desktop", "Docker.DockerDesktop"),
+    ]
+}
+
+fn removable_features() -> [(&'static str, &'static str, &'static str); 6] {
+    [
+        ("terminalIcons", "PowerShell file icons", "terminal icons"),
+        ("historyPreview", "Command history preview", "command history preview"),
+        ("lazyGit", "Lazy Git (lg)", "lazy git"),
+        ("crossDriveCd", "Smart cd (zoxide-style)", "cross-drive cd"),
+        ("treeListing", "Tree-style ls", "tree-style ls"),
+        ("powershellAliases", "PowerShell aliases", "powershell aliases"),
+    ]
+}
+
+fn is_winget_available() -> bool {
+    Command::new("winget.exe")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn maybe_open_new_tab(answers: &HashMap<String, SettingValue>) {
+    let font_selected = answers
+        .get("fontFace")
+        .map(|v| v.to_string_lossy())
+        .map(|s| s != "keep")
+        .unwrap_or(false);
+    let ps_feature = [
+        "terminalIcons",
+        "historyPreview",
+        "lazyGit",
+        "crossDriveCd",
+        "treeListing",
+        "powershellAliases",
+        "hidePowerShellBanner",
+    ]
+    .iter()
+    .any(|k| answers.get(*k) == Some(&SettingValue::Bool(true)));
+    if !(font_selected || ps_feature) {
+        return;
+    }
+    if std::env::var_os("WT_SESSION").is_none() {
+        return;
+    }
+    let _ = Command::new("wt.exe")
+        .args(["-w", "0", "new-tab"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
