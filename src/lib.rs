@@ -8,4 +8,5 @@ pub mod installer;
 pub mod powershell;
 pub mod settings;
 pub mod summary;
+pub mod ui;
 pub mod wtsettings;
